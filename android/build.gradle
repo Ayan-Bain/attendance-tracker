@@ -23,19 +23,3 @@ allprojects {
 
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
-
-subprojects {
-  if (project.name == 'expo-modules-core') {
-    project.pluginManager.withPlugin('com.android.library') {
-      project.android {
-        defaultConfig {
-          externalNativeBuild {
-            cmake {
-              cppFlags '-DWORKLETS_STABLE_API_TARGET=\\\\"0.15.0\\\\"'
-            }
-          }
-        }
-      }
-    }
-  }
-}
