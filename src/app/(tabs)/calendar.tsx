@@ -22,7 +22,7 @@ type FilterType = 'ALL' | DayStatus;
 
 export default function CalendarScreen() {
   const { colors } = useTheme();
-  const { activeCourseSet, academicDays } = useAcademicStore();
+  const { activeCourseSet, academicDays, events } = useAcademicStore();
 
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -166,6 +166,9 @@ export default function CalendarScreen() {
 
                 const dayRecord = academicDays[cell.iso];
                 const status: DayStatus = dayRecord?.dayStatus ?? 'CLASS_DAY';
+                const dayEvents = events.filter((e) => e.date === cell.iso);
+                const hasExam = dayEvents.some((e) => e.eventType === 'EXAM');
+                const hasQuiz = dayEvents.some((e) => e.eventType === 'QUIZ');
                 const dimmed = filter !== 'ALL' && filter !== status;
                 const isToday = cell.iso === todayIso;
                 const dotColor = getStatusColor(status);
@@ -193,9 +196,27 @@ export default function CalendarScreen() {
                     >
                       {cell.day}
                     </Text>
-                    <View
-                      style={[styles.dot, { backgroundColor: dotColor }]}
-                    />
+                    <View style={{ flexDirection: 'row', gap: 2 }}>
+                      <View
+                        style={[styles.dot, { backgroundColor: dotColor }]}
+                      />
+                      {hasExam ? (
+                        <View
+                          style={[
+                            styles.dot,
+                            { backgroundColor: colors.primary },
+                          ]}
+                        />
+                      ) : null}
+                      {hasQuiz ? (
+                        <View
+                          style={[
+                            styles.dot,
+                            { backgroundColor: colors.textSecondary },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
                   </Pressable>
                 );
               })}

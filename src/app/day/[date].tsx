@@ -28,7 +28,7 @@ export default function DayDetailsScreen() {
   const { date } = useLocalSearchParams<{ date: string }>();
   const { colors } = useTheme();
   const db = useSQLiteContext();
-  const { academicDays, timetableRules, subjects, setDayStatus } =
+  const { academicDays, timetableRules, subjects, events, setDayStatus } =
     useAcademicStore();
 
   const isoDate = date ?? '';
@@ -42,6 +42,7 @@ export default function DayDetailsScreen() {
 
   const weekday = isoDate ? parseISODate(isoDate).getDay() : 0;
   const scheduledClasses = timetableRules.filter((r) => r.weekday === weekday);
+  const dayEvents = events.filter((e) => e.date === isoDate);
 
   const handleStatusChange = async (status: DayStatus) => {
     if (!isoDate) return;
@@ -139,6 +140,60 @@ export default function DayDetailsScreen() {
                     {rule.location ? ` · ${rule.location}` : ''}
                   </Text>
                 </View>
+              );
+            })}
+          </View>
+        )}
+      </Card>
+
+      <Card>
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: spacing.sm,
+          }}
+        >
+          <Text style={[typography.h3, { color: colors.text }]}>
+            Exams &amp; Quizzes ({dayEvents.length})
+          </Text>
+          <Button
+            title="+ Add Event"
+            variant="secondary"
+            onPress={() => router.push(`/event/form?date=${isoDate}`)}
+            style={{ minHeight: 34, paddingVertical: 4, paddingHorizontal: 10 }}
+          />
+        </View>
+        {dayEvents.length === 0 ? (
+          <Text style={[typography.body, { color: colors.textSecondary }]}>
+            No exams or quizzes on this date.
+          </Text>
+        ) : (
+          <View style={{ gap: spacing.sm }}>
+            {dayEvents.map((evt) => {
+              const subj = subjects.find((s) => s.id === evt.subjectId);
+              return (
+                <Pressable
+                  key={evt.id}
+                  onPress={() => router.push(`/event/${evt.id}`)}
+                  style={[
+                    styles.classItem,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text style={[typography.bodyMedium, { color: colors.text }]}>
+                    {evt.title} ({evt.eventType})
+                  </Text>
+                  <Text
+                    style={[typography.caption, { color: colors.textSecondary }]}
+                  >
+                    {subj?.code ?? ''} · {evt.startTime} ({evt.durationMinutes}m)
+                  </Text>
+                </Pressable>
               );
             })}
           </View>

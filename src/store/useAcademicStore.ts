@@ -2,6 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { create } from 'zustand';
 import * as academicDayRepo from '@/db/repositories/academicDayRepo';
 import * as courseSetRepo from '@/db/repositories/courseSetRepo';
+import * as eventRepo from '@/db/repositories/eventRepo';
 import * as subjectRepo from '@/db/repositories/subjectRepo';
 import * as timetableRepo from '@/db/repositories/timetableRepo';
 import type {
@@ -11,6 +12,7 @@ import type {
   Subject,
   TimetableRule,
 } from '@/types/academic';
+import type { AcademicEvent, RecurrenceEditScope } from '@/types/events';
 
 interface AcademicState {
   courseSets: CourseSet[];
@@ -18,6 +20,7 @@ interface AcademicState {
   subjects: Subject[];
   timetableRules: TimetableRule[];
   academicDays: Record<string, AcademicDay>; // keyed by YYYY-MM-DD
+  events: AcademicEvent[];
   isLoading: boolean;
   loadAll: (db: SQLiteDatabase) => Promise<void>;
   addCourseSet: (
@@ -58,6 +61,29 @@ interface AcademicState {
     dayStatus: DayStatus,
     notes?: string | null
   ) => Promise<void>;
+  addEvent: (
+    db: SQLiteDatabase,
+    input: Omit<eventRepo.CreateEventInput, 'courseSetId'>
+  ) => Promise<void>;
+  editEvent: (
+    db: SQLiteDatabase,
+    event: AcademicEvent,
+    updates: {
+      subjectId: string;
+      title: string;
+      date: string;
+      startTime: string;
+      durationMinutes: number;
+      location?: string | null;
+      description?: string | null;
+    },
+    scope?: RecurrenceEditScope
+  ) => Promise<void>;
+  removeEvent: (
+    db: SQLiteDatabase,
+    event: AcademicEvent,
+    scope?: RecurrenceEditScope
+  ) => Promise<void>;
 }
 
 export const useAcademicStore = create<AcademicState>((set, get) => ({
@@ -66,6 +92,7 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   subjects: [],
   timetableRules: [],
   academicDays: {},
+  events: [],
   isLoading: false,
 
   loadAll: async (db) => {
@@ -87,10 +114,11 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
         return;
       }
 
-      const [subjects, timetableRules, daysList] = await Promise.all([
+      const [subjects, timetableRules, daysList, events] = await Promise.all([
         subjectRepo.getSubjectsByCourseSet(db, activeCourseSet.id),
         timetableRepo.getTimetableByCourseSet(db, activeCourseSet.id),
         academicDayRepo.getAcademicDaysByCourseSet(db, activeCourseSet.id),
+        eventRepo.getEventsByCourseSet(db, activeCourseSet.id),
       ]);
 
       const academicDays: Record<string, AcademicDay> = {};
@@ -104,6 +132,7 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
         subjects,
         timetableRules,
         academicDays,
+        events,
         isLoading: false,
       });
     } catch (error) {
@@ -170,5 +199,25 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
         [date]: updated,
       },
     }));
+  },
+
+  addEvent: async (db, input) => {
+    const active = get().activeCourseSet;
+    if (!active) return;
+    await eventRepo.createEvent(db, {
+      courseSetId: active.id,
+      ...input,
+    });
+    await get().loadAll(db);
+  },
+
+  editEvent: async (db, event, updates, scope = 'SINGLE') => {
+    await eventRepo.updateEvent(db, event, updates, scope);
+    await get().loadAll(db);
+  },
+
+  removeEvent: async (db, event, scope = 'SINGLE') => {
+    await eventRepo.deleteEvent(db, event, scope);
+    await get().loadAll(db);
   },
 }));
