@@ -33,21 +33,25 @@ export interface OverallAttendanceStats {
 }
 
 function countRemainingScheduledForSubject(
-  subjectId: string,
+  subject: Subject,
   courseSet: CourseSet,
   timetableRules: TimetableRule[],
   academicDays: Record<string, AcademicDay>,
   todayIso: string
 ): number {
   const subjectRules = timetableRules.filter(
-    (r) => r.subjectId === subjectId && r.isActive
+    (r) => r.subjectId === subject.id && r.isActive
   );
   if (subjectRules.length === 0) return 0;
 
   const start = parseISODate(
     todayIso > courseSet.startDate ? todayIso : courseSet.startDate
   );
-  const end = parseISODate(courseSet.endDate);
+  const effectiveEndIso =
+    subject.endDate && subject.endDate < courseSet.endDate
+      ? subject.endDate
+      : courseSet.endDate;
+  const end = parseISODate(effectiveEndIso);
   if (start > end) return 0;
 
   let count = 0;
@@ -96,7 +100,7 @@ export function calculateSubjectStats(
 
   const remainingScheduled = courseSet
     ? countRemainingScheduledForSubject(
-        subject.id,
+        subject,
         courseSet,
         timetableRules,
         academicDays,

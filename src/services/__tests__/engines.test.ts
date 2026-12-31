@@ -48,6 +48,7 @@ export function runEngineSanityChecks(): { passed: number; failed: number } {
     code: 'MA101',
     requiredAttendancePct: 75,
     color: null,
+    endDate: null,
     createdAt: '',
     updatedAt: '',
   };

@@ -1,5 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { create } from 'zustand';
+import { TIMETABLE_SLOTS } from '@/constants/timetableSlots';
 import * as academicDayRepo from '@/db/repositories/academicDayRepo';
 import * as attendanceRepo from '@/db/repositories/attendanceRepo';
 import * as courseSetRepo from '@/db/repositories/courseSetRepo';
@@ -52,6 +53,9 @@ interface AcademicState {
       code: string;
       requiredAttendancePct: number;
       color?: string;
+      endDate?: string | null;
+      slotName?: string;
+      location?: string;
     }
   ) => Promise<void>;
   removeSubject: (db: SQLiteDatabase, subjectId: string) => Promise<void>;
@@ -191,10 +195,26 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   addSubject: async (db, input) => {
     const active = get().activeCourseSet;
     if (!active) return;
-    await subjectRepo.createSubject(db, {
+    const subject = await subjectRepo.createSubject(db, {
       courseSetId: active.id,
-      ...input,
+      name: input.name,
+      code: input.code,
+      requiredAttendancePct: input.requiredAttendancePct,
+      color: input.color,
+      endDate: input.endDate,
     });
+    if (input.slotName && TIMETABLE_SLOTS[input.slotName]) {
+      for (const session of TIMETABLE_SLOTS[input.slotName]) {
+        await timetableRepo.createTimetableRule(db, {
+          courseSetId: active.id,
+          subjectId: subject.id,
+          weekday: session.weekday,
+          startTime: session.startTime,
+          endTime: session.endTime,
+          location: input.location,
+        });
+      }
+    }
     await get().loadAll(db);
   },
 

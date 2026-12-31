@@ -9,6 +9,7 @@ interface SubjectRow {
   code: string;
   required_attendance_pct: number;
   color: string | null;
+  end_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -21,6 +22,7 @@ function mapRow(row: SubjectRow): Subject {
     code: row.code,
     requiredAttendancePct: row.required_attendance_pct,
     color: row.color,
+    endDate: row.end_date,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -45,20 +47,22 @@ export async function createSubject(
     code: string;
     requiredAttendancePct: number;
     color?: string;
+    endDate?: string | null;
   }
 ): Promise<Subject> {
   const now = new Date().toISOString();
   const id = generateId('subj');
 
   await db.runAsync(
-    `INSERT INTO Subjects (id, course_set_id, name, code, required_attendance_pct, color, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO Subjects (id, course_set_id, name, code, required_attendance_pct, color, end_date, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.courseSetId,
     input.name.trim(),
     input.code.trim().toUpperCase(),
     input.requiredAttendancePct,
     input.color ?? '#8B5CF6',
+    input.endDate ?? null,
     now,
     now
   );
@@ -70,6 +74,7 @@ export async function createSubject(
     code: input.code.trim().toUpperCase(),
     requiredAttendancePct: input.requiredAttendancePct,
     color: input.color ?? '#8B5CF6',
+    endDate: input.endDate ?? null,
     createdAt: now,
     updatedAt: now,
   };

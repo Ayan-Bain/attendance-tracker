@@ -14,8 +14,11 @@ import {
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { DatePickerField } from '@/components/DatePickerField';
 import { EmptyState } from '@/components/EmptyState';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { WheelTimePicker } from '@/components/WheelTimePicker';
+import { SLOT_NAMES } from '@/constants/timetableSlots';
 import { useAcademicStore } from '@/store/useAcademicStore';
 import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
@@ -48,6 +51,9 @@ export default function CoursesScreen() {
   const [subjName, setSubjName] = useState('');
   const [subjCode, setSubjCode] = useState('');
   const [subjReq, setSubjReq] = useState('75');
+  const [subjSlot, setSubjSlot] = useState<string>('');
+  const [subjLocation, setSubjLocation] = useState('');
+  const [subjEndDate, setSubjEndDate] = useState<string | null>(null);
 
   const [ttModalVisible, setTtModalVisible] = useState(false);
   const [ttSubjectId, setTtSubjectId] = useState('');
@@ -89,10 +95,16 @@ export default function CoursesScreen() {
       name: subjName,
       code: subjCode,
       requiredAttendancePct: req,
+      slotName: subjSlot || undefined,
+      location: subjLocation || undefined,
+      endDate: subjEndDate,
     });
     setSubjName('');
     setSubjCode('');
     setSubjReq('75');
+    setSubjSlot('');
+    setSubjLocation('');
+    setSubjEndDate(null);
     setSubjModalVisible(false);
   };
 
@@ -239,6 +251,7 @@ export default function CoursesScreen() {
                     </Text>
                     <Text style={[typography.caption, { color: colors.textSecondary }]}>
                       {subj.code} · Min {subj.requiredAttendancePct}%
+                      {subj.endDate ? ` · Until ${subj.endDate}` : ''}
                     </Text>
                   </View>
                   <Pressable
@@ -402,6 +415,79 @@ export default function CoursesScreen() {
               onChangeText={setSubjReq}
               style={inputStyle}
             />
+            <Text style={[typography.label, { color: colors.textSecondary }]}>
+              Class Slot (Auto-adds Weekly Timetable)
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                <Pressable
+                  onPress={() => setSubjSlot('')}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor:
+                        subjSlot === ''
+                          ? colors.primaryLight
+                          : colors.surfaceElevated,
+                      borderColor:
+                        subjSlot === '' ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: subjSlot === '' ? colors.primary : colors.text,
+                      fontSize: 12,
+                      fontWeight: '600',
+                    }}
+                  >
+                    None
+                  </Text>
+                </Pressable>
+                {SLOT_NAMES.map((slot) => (
+                  <Pressable
+                    key={slot}
+                    onPress={() => setSubjSlot(slot)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor:
+                          subjSlot === slot
+                            ? colors.primaryLight
+                            : colors.surfaceElevated,
+                        borderColor:
+                          subjSlot === slot ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: subjSlot === slot ? colors.primary : colors.text,
+                        fontSize: 12,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {slot}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+            {subjSlot ? (
+              <TextInput
+                placeholder="Classroom / Location (optional)"
+                placeholderTextColor={colors.textMuted}
+                value={subjLocation}
+                onChangeText={setSubjLocation}
+                style={inputStyle}
+              />
+            ) : null}
+            <DatePickerField
+              label="Course Up To Date (Optional, for half courses)"
+              value={subjEndDate}
+              placeholder="Full semester (tap to pick date)"
+              onChange={setSubjEndDate}
+            />
             <View style={styles.modalActions}>
               <Button
                 title="Cancel"
@@ -489,20 +575,22 @@ export default function CoursesScreen() {
                 ))}
               </View>
             </ScrollView>
-            <TextInput
-              placeholder="Start Time (HH:MM, e.g. 09:00)"
-              placeholderTextColor={colors.textMuted}
-              value={ttStart}
-              onChangeText={setTtStart}
-              style={inputStyle}
-            />
-            <TextInput
-              placeholder="End Time (HH:MM, e.g. 10:00)"
-              placeholderTextColor={colors.textMuted}
-              value={ttEnd}
-              onChangeText={setTtEnd}
-              style={inputStyle}
-            />
+            <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+              <View style={{ flex: 1 }}>
+                <WheelTimePicker
+                  label="Start"
+                  value={ttStart}
+                  onChange={setTtStart}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <WheelTimePicker
+                  label="End"
+                  value={ttEnd}
+                  onChange={setTtEnd}
+                />
+              </View>
+            </View>
             <TextInput
               placeholder="Location (optional, e.g. Room 302)"
               placeholderTextColor={colors.textMuted}

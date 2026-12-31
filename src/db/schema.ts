@@ -1,4 +1,4 @@
-export const LATEST_SCHEMA_VERSION = 1;
+export const LATEST_SCHEMA_VERSION = 2;
 
 export const MIGRATION_V1 = `
 CREATE TABLE IF NOT EXISTS CourseSets (
@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS Subjects (
   code TEXT NOT NULL,
   required_attendance_pct REAL NOT NULL DEFAULT 75.0,
   color TEXT,
+  end_date TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (course_set_id) REFERENCES CourseSets(id) ON DELETE CASCADE

@@ -18,6 +18,7 @@ export interface Subject {
   code: string;
   requiredAttendancePct: number;
   color: string | null;
+  endDate: string | null; // Optional YYYY-MM-DD for half-semester courses
   createdAt: string;
   updatedAt: string;
 }

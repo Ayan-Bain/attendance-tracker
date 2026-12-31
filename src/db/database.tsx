@@ -34,6 +34,9 @@ async function initializeDatabase(db: SQLiteDatabase) {
     if (currentVersion < 1) {
       await db.execAsync(MIGRATION_V1);
     }
+    if (currentVersion < 2) {
+      await db.execAsync('ALTER TABLE Subjects ADD COLUMN end_date TEXT');
+    }
     await db.execAsync(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION}`);
   });
 }
