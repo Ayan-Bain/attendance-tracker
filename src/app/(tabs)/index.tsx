@@ -7,6 +7,10 @@ import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import {
+  calculateOverallStats,
+  calculateSubjectStats,
+} from '@/services/attendanceEngine';
 import { useAcademicStore } from '@/store/useAcademicStore';
 import { spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
@@ -15,8 +19,28 @@ import { formatReadableDate, toISODate } from '@/utils/date';
 
 export default function DashboardScreen() {
   const { colors } = useTheme();
-  const { activeCourseSet, subjects, timetableRules, events } =
-    useAcademicStore();
+  const {
+    activeCourseSet,
+    subjects,
+    timetableRules,
+    events,
+    sessions,
+    attendanceRecords,
+    academicDays,
+  } = useAcademicStore();
+
+  const overall = calculateOverallStats(
+    subjects.map((s) =>
+      calculateSubjectStats(
+        s,
+        activeCourseSet,
+        sessions,
+        attendanceRecords,
+        timetableRules,
+        academicDays
+      )
+    )
+  );
 
   const now = new Date();
   const todayIso = toISODate(now);
@@ -60,27 +84,47 @@ export default function DashboardScreen() {
         ) : null}
       </View>
 
-      <Card>
+      <Card onPress={() => router.push('/(tabs)/attendance')}>
         <View style={styles.rowBetween}>
           <Text style={[typography.h3, { color: colors.text }]}>
             Overall Attendance
           </Text>
-          <Badge label="Phase 4/5" variant="neutral" />
+          <Badge
+            label={
+              overall.currentPct !== null
+                ? `${overall.currentPct.toFixed(1)}%`
+                : 'No Data'
+            }
+            variant={overall.currentPct !== null ? 'primary' : 'neutral'}
+          />
         </View>
-        <ProgressBar progress={0} style={{ marginTop: spacing.sm }} />
+        <ProgressBar
+          progress={overall.currentPct ?? 0}
+          style={{ marginTop: spacing.sm }}
+        />
         <Text
           style={[
             typography.caption,
             { color: colors.textSecondary, marginTop: spacing.sm },
           ]}
         >
-          Attendance marking & analytics will be enabled in Phases 4 & 5.
+          Tap to view subject-wise analytics &amp; semester projections.
         </Text>
       </Card>
 
-      <Text style={[typography.h3, { color: colors.text }]}>
-        Today&apos;s Schedule ({todayClasses.length})
-      </Text>
+      <View style={styles.rowBetween}>
+        <Text style={[typography.h3, { color: colors.text }]}>
+          Today&apos;s Schedule ({todayClasses.length})
+        </Text>
+        {activeCourseSet ? (
+          <Button
+            title="Mark Attendance"
+            variant="secondary"
+            onPress={() => router.push(`/attendance/mark?date=${todayIso}`)}
+            style={styles.smallBtn}
+          />
+        ) : null}
+      </View>
       {todayClasses.length === 0 ? (
         <EmptyState
           icon="today-outline"

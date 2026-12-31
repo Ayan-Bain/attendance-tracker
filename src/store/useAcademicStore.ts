@@ -1,6 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { create } from 'zustand';
 import * as academicDayRepo from '@/db/repositories/academicDayRepo';
+import * as attendanceRepo from '@/db/repositories/attendanceRepo';
 import * as courseSetRepo from '@/db/repositories/courseSetRepo';
 import * as eventRepo from '@/db/repositories/eventRepo';
 import * as subjectRepo from '@/db/repositories/subjectRepo';
@@ -12,7 +13,14 @@ import type {
   Subject,
   TimetableRule,
 } from '@/types/academic';
+import type {
+  AttendanceAuditLog,
+  AttendanceRecord,
+  AttendanceStatus,
+  ClassSession,
+} from '@/types/attendance';
 import type { AcademicEvent, RecurrenceEditScope } from '@/types/events';
+import { parseISODate } from '@/utils/date';
 
 interface AcademicState {
   courseSets: CourseSet[];
@@ -21,6 +29,9 @@ interface AcademicState {
   timetableRules: TimetableRule[];
   academicDays: Record<string, AcademicDay>; // keyed by YYYY-MM-DD
   events: AcademicEvent[];
+  sessions: ClassSession[];
+  attendanceRecords: Record<string, AttendanceRecord>; // keyed by sessionId
+  auditLogs: AttendanceAuditLog[];
   isLoading: boolean;
   loadAll: (db: SQLiteDatabase) => Promise<void>;
   addCourseSet: (
@@ -84,6 +95,14 @@ interface AcademicState {
     event: AcademicEvent,
     scope?: RecurrenceEditScope
   ) => Promise<void>;
+  ensureSessionsForDate: (db: SQLiteDatabase, date: string) => Promise<void>;
+  markSessionAttendance: (
+    db: SQLiteDatabase,
+    sessionId: string,
+    status: AttendanceStatus,
+    isManualOverride: boolean,
+    reason?: string | null
+  ) => Promise<void>;
 }
 
 export const useAcademicStore = create<AcademicState>((set, get) => ({
@@ -93,6 +112,9 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   timetableRules: [],
   academicDays: {},
   events: [],
+  sessions: [],
+  attendanceRecords: {},
+  auditLogs: [],
   isLoading: false,
 
   loadAll: async (db) => {
@@ -114,16 +136,25 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
         return;
       }
 
-      const [subjects, timetableRules, daysList, events] = await Promise.all([
-        subjectRepo.getSubjectsByCourseSet(db, activeCourseSet.id),
-        timetableRepo.getTimetableByCourseSet(db, activeCourseSet.id),
-        academicDayRepo.getAcademicDaysByCourseSet(db, activeCourseSet.id),
-        eventRepo.getEventsByCourseSet(db, activeCourseSet.id),
-      ]);
+      const [subjects, timetableRules, daysList, events, sessions, records, auditLogs] =
+        await Promise.all([
+          subjectRepo.getSubjectsByCourseSet(db, activeCourseSet.id),
+          timetableRepo.getTimetableByCourseSet(db, activeCourseSet.id),
+          academicDayRepo.getAcademicDaysByCourseSet(db, activeCourseSet.id),
+          eventRepo.getEventsByCourseSet(db, activeCourseSet.id),
+          attendanceRepo.getSessionsByCourseSet(db, activeCourseSet.id),
+          attendanceRepo.getAttendanceRecordsByCourseSet(db, activeCourseSet.id),
+          attendanceRepo.getAuditLogsByCourseSet(db, activeCourseSet.id),
+        ]);
 
       const academicDays: Record<string, AcademicDay> = {};
       for (const day of daysList) {
         academicDays[day.date] = day;
+      }
+
+      const attendanceRecords: Record<string, AttendanceRecord> = {};
+      for (const rec of records) {
+        attendanceRecords[rec.sessionId] = rec;
       }
 
       set({
@@ -133,6 +164,9 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
         timetableRules,
         academicDays,
         events,
+        sessions,
+        attendanceRecords,
+        auditLogs,
         isLoading: false,
       });
     } catch (error) {
@@ -218,6 +252,34 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
 
   removeEvent: async (db, event, scope = 'SINGLE') => {
     await eventRepo.deleteEvent(db, event, scope);
+    await get().loadAll(db);
+  },
+
+  ensureSessionsForDate: async (db, date) => {
+    const { activeCourseSet, timetableRules, academicDays } = get();
+    if (!activeCourseSet) return;
+    const dayStatus = academicDays[date]?.dayStatus ?? 'CLASS_DAY';
+    if (dayStatus !== 'CLASS_DAY') return;
+    const weekday = parseISODate(date).getDay();
+    const rules = timetableRules.filter((r) => r.weekday === weekday);
+    if (rules.length === 0) return;
+    await attendanceRepo.ensureSessionsForDate(db, activeCourseSet.id, date, rules);
+    await get().loadAll(db);
+  },
+
+  markSessionAttendance: async (
+    db,
+    sessionId,
+    status,
+    isManualOverride,
+    reason
+  ) => {
+    await attendanceRepo.markAttendance(db, {
+      sessionId,
+      status,
+      isManualOverride,
+      reason,
+    });
     await get().loadAll(db);
   },
 }));
