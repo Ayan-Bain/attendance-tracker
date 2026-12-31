@@ -31,7 +31,7 @@ subprojects {
         defaultConfig {
           externalNativeBuild {
             cmake {
-              cppFlags '-DWORKLETS_STABLE_API_TARGET="0.15.0"'
+              cppFlags '-DWORKLETS_STABLE_API_TARGET=\\\\"0.15.0\\\\"'
             }
           }
         }
