@@ -23,3 +23,19 @@ allprojects {
 
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
+
+subprojects {
+  afterEvaluate { project ->
+    if (project.name == 'expo-modules-core' && project.hasProperty('android')) {
+      project.android {
+        defaultConfig {
+          externalNativeBuild {
+            cmake {
+              cppFlags '-DWORKLETS_STABLE_API_TARGET="0.15.0"'
+            }
+          }
+        }
+      }
+    }
+  }
+}
