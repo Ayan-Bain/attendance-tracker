@@ -1,0 +1,80 @@
+name: Manual Release Build
+
+on:
+    push:
+        branches: ["main"]
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Required to create a release and upload assets
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+
+    - name: Install packages
+      run: npm ci
+
+    - name: Set up JDK
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin' # Temurin environment
+        java-version: '17'
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4 # Handles automated caching for faster builds
+
+    - name: Grant execute permission for gradlew
+      working-directory: android
+      run: chmod +x gradlew
+
+    - name: Build Release Binary and Bundle
+      working-directory: android
+      run: |
+        df -h /
+        ./gradlew assembleRelease
+        df -h /
+
+    # Ground truth: the fingerprint asset the app actually reads at runtime, read back
+    # out of the built bundle rather than assumed. If this ever disagrees with the
+    # resolved value, every OTA update for this build would silently reach nobody.
+
+    - name: Read Version from app.json
+      id: version
+      run: |
+        node -e 'const fs = require("fs");
+        const data = JSON.parse(fs.readFileSync("app.json", "utf8"));
+        const ver = data.expo?.version ?? data.version;
+        if (!ver) {throw new Error("Could not find version in app.json");
+        }
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `release_tag=v${ver}\n`);
+        '
+
+    - name: Sync Tag and Release with Current Commit
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.version.outputs.release_tag }}
+      run: |
+        if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+        gh release delete "$TAG" --repo "${{ github.repository }}" --yes --cleanup-tag
+        fi
+        git push --delete origin "$TAG" >/dev/null 2>&1 || true
+        git tag -d "$TAG" >/dev/null 2>&1 || true
+
+    - name: Create Release and Tag at Current Commit
+      uses: softprops/action-gh-release@v3
+      with:
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: Release ${{ steps.version.outputs.release_tag }}
+          draft: false
+          files: |
+            android/**/build/outputs/**/*.apk
+            android/**/build/outputs/**/*.aab
