@@ -1,21 +1,583 @@
-import React from 'react';
-import { Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSQLiteContext } from 'expo-sqlite';
+import React, { useState } from 'react';
+import {
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Badge } from '@/components/Badge';
+import { Button } from '@/components/Button';
+import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { useAcademicStore } from '@/store/useAcademicStore';
+import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { useTheme } from '@/theme/useTheme';
+import { toISODate, WEEKDAY_SHORT } from '@/utils/date';
 
 export default function CoursesScreen() {
   const { colors } = useTheme();
+  const db = useSQLiteContext();
+  const {
+    courseSets,
+    activeCourseSet,
+    subjects,
+    timetableRules,
+    addCourseSet,
+    switchCourseSet,
+    addSubject,
+    removeSubject,
+    addTimetableRule,
+    removeTimetableRule,
+  } = useAcademicStore();
+
+  const [csModalVisible, setCsModalVisible] = useState(false);
+  const [csName, setCsName] = useState('');
+  const [csYear, setCsYear] = useState('2026-2027');
+  const [csStart, setCsStart] = useState(toISODate(new Date()));
+  const [csEnd, setCsEnd] = useState('2027-05-31');
+
+  const [subjModalVisible, setSubjModalVisible] = useState(false);
+  const [subjName, setSubjName] = useState('');
+  const [subjCode, setSubjCode] = useState('');
+  const [subjReq, setSubjReq] = useState('75');
+
+  const [ttModalVisible, setTtModalVisible] = useState(false);
+  const [ttSubjectId, setTtSubjectId] = useState('');
+  const [ttWeekday, setTtWeekday] = useState(1);
+  const [ttStart, setTtStart] = useState('09:00');
+  const [ttEnd, setTtEnd] = useState('10:00');
+  const [ttLocation, setTtLocation] = useState('');
+
+  const todayIso = toISODate(new Date());
+  const isExpired = activeCourseSet ? todayIso > activeCourseSet.endDate : false;
+
+  const handleCreateCourseSet = async () => {
+    if (!csName.trim() || !csYear.trim() || !csStart.trim() || !csEnd.trim()) {
+      Alert.alert('Missing Fields', 'Please fill in all semester fields.');
+      return;
+    }
+    await addCourseSet(db, {
+      name: csName,
+      academicYear: csYear,
+      startDate: csStart,
+      endDate: csEnd,
+      setActive: true,
+    });
+    setCsName('');
+    setCsModalVisible(false);
+  };
+
+  const handleCreateSubject = async () => {
+    if (!subjName.trim() || !subjCode.trim()) {
+      Alert.alert('Missing Fields', 'Please enter subject name and code.');
+      return;
+    }
+    const req = Number(subjReq);
+    if (Number.isNaN(req) || req < 0 || req > 100) {
+      Alert.alert('Invalid Requirement', 'Enter a percentage between 0 and 100.');
+      return;
+    }
+    await addSubject(db, {
+      name: subjName,
+      code: subjCode,
+      requiredAttendancePct: req,
+    });
+    setSubjName('');
+    setSubjCode('');
+    setSubjReq('75');
+    setSubjModalVisible(false);
+  };
+
+  const handleCreateTimetable = async () => {
+    const targetSubj = ttSubjectId || subjects[0]?.id;
+    if (!targetSubj) {
+      Alert.alert('No Subject', 'Add a subject first.');
+      return;
+    }
+    if (!ttStart.trim() || !ttEnd.trim()) {
+      Alert.alert('Missing Time', 'Enter start and end times (e.g. 09:00).');
+      return;
+    }
+    await addTimetableRule(db, {
+      subjectId: targetSubj,
+      weekday: ttWeekday,
+      startTime: ttStart,
+      endTime: ttEnd,
+      location: ttLocation,
+    });
+    setTtLocation('');
+    setTtModalVisible(false);
+  };
+
+  const inputStyle = [
+    styles.input,
+    {
+      backgroundColor: colors.surfaceElevated,
+      borderColor: colors.border,
+      color: colors.text,
+    },
+  ];
 
   return (
     <ScreenContainer>
-      <Text style={[typography.h1, { color: colors.text }]}>Courses</Text>
-      <EmptyState
-        icon="book-outline"
-        title="Course Sets & Semesters"
-        description="Manage semesters, subjects, weekly timetables, and attendance requirements in Phase 2."
-      />
+      <View style={styles.headerRow}>
+        <Text style={[typography.h1, { color: colors.text }]}>Courses</Text>
+        <Button
+          title="+ Semester"
+          variant="secondary"
+          onPress={() => setCsModalVisible(true)}
+          style={styles.smallBtn}
+        />
+      </View>
+
+      {!activeCourseSet ? (
+        <EmptyState
+          icon="book-outline"
+          title="No Course Set Yet"
+          description="Create your first semester course set to add subjects and your weekly timetable."
+          actionLabel="Create Course Set"
+          onAction={() => setCsModalVisible(true)}
+        />
+      ) : (
+        <>
+          <Card>
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1 }}>
+                <Text style={[typography.label, { color: colors.primary }]}>
+                  Active Semester
+                </Text>
+                <Text style={[typography.h2, { color: colors.text }]}>
+                  {activeCourseSet.name}
+                </Text>
+                <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                  {activeCourseSet.academicYear} · {activeCourseSet.startDate} to{' '}
+                  {activeCourseSet.endDate}
+                </Text>
+              </View>
+              <Badge
+                label={isExpired ? 'Expired' : 'Active'}
+                variant={isExpired ? 'warning' : 'success'}
+              />
+            </View>
+
+            {courseSets.length > 1 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginTop: spacing.md }}
+                contentContainerStyle={{ gap: spacing.sm }}
+              >
+                {courseSets.map((cs) => (
+                  <Pressable
+                    key={cs.id}
+                    onPress={() => void switchCourseSet(db, cs.id)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor:
+                          cs.id === activeCourseSet.id
+                            ? colors.primaryLight
+                            : colors.surfaceElevated,
+                        borderColor:
+                          cs.id === activeCourseSet.id
+                            ? colors.primary
+                            : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color:
+                          cs.id === activeCourseSet.id
+                            ? colors.primary
+                            : colors.textSecondary,
+                        fontWeight: '600',
+                        fontSize: 13,
+                      }}
+                    >
+                      {cs.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
+          </Card>
+
+          <View style={styles.sectionHeader}>
+            <Text style={[typography.h3, { color: colors.text }]}>
+              Subjects ({subjects.length})
+            </Text>
+            <Button
+              title="+ Add Subject"
+              variant="secondary"
+              onPress={() => setSubjModalVisible(true)}
+              style={styles.smallBtn}
+            />
+          </View>
+
+          {subjects.length === 0 ? (
+            <Card>
+              <Text style={[typography.body, { color: colors.textSecondary }]}>
+                No subjects added yet. Tap &ldquo;+ Add Subject&rdquo; to begin.
+              </Text>
+            </Card>
+          ) : (
+            subjects.map((subj) => (
+              <Card key={subj.id}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[typography.h3, { color: colors.text }]}>
+                      {subj.name}
+                    </Text>
+                    <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                      {subj.code} · Min {subj.requiredAttendancePct}%
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() =>
+                      Alert.alert('Delete Subject', `Remove ${subj.name}?`, [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Delete',
+                          style: 'destructive',
+                          onPress: () => void removeSubject(db, subj.id),
+                        },
+                      ])
+                    }
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={20}
+                      color={colors.danger}
+                    />
+                  </Pressable>
+                </View>
+              </Card>
+            ))
+          )}
+
+          <View style={styles.sectionHeader}>
+            <Text style={[typography.h3, { color: colors.text }]}>
+              Weekly Timetable ({timetableRules.length})
+            </Text>
+            <Button
+              title="+ Add Class"
+              variant="secondary"
+              onPress={() => {
+                if (subjects.length === 0) {
+                  Alert.alert('Add Subject First', 'Create a subject before adding timetable classes.');
+                  return;
+                }
+                setTtSubjectId(subjects[0].id);
+                setTtModalVisible(true);
+              }}
+              style={styles.smallBtn}
+            />
+          </View>
+
+          {timetableRules.length === 0 ? (
+            <Card>
+              <Text style={[typography.body, { color: colors.textSecondary }]}>
+                No weekly classes configured yet.
+              </Text>
+            </Card>
+          ) : (
+            timetableRules.map((rule) => {
+              const subj = subjects.find((s) => s.id === rule.subjectId);
+              return (
+                <Card key={rule.id}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[typography.bodyMedium, { color: colors.text }]}>
+                        {subj?.name ?? 'Unknown Subject'} ({subj?.code ?? ''})
+                      </Text>
+                      <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                        {WEEKDAY_SHORT[rule.weekday]} · {rule.startTime} - {rule.endTime}
+                        {rule.location ? ` · ${rule.location}` : ''}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => void removeTimetableRule(db, rule.id)}
+                    >
+                      <Ionicons
+                        name="close-circle-outline"
+                        size={20}
+                        color={colors.textMuted}
+                      />
+                    </Pressable>
+                  </View>
+                </Card>
+              );
+            })
+          )}
+        </>
+      )}
+
+      {/* Create Course Set Modal */}
+      <Modal visible={csModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <Card style={styles.modalCard}>
+            <Text style={[typography.h2, { color: colors.text }]}>
+              New Course Set
+            </Text>
+            <TextInput
+              placeholder="Semester Name (e.g. Spring 2027)"
+              placeholderTextColor={colors.textMuted}
+              value={csName}
+              onChangeText={setCsName}
+              style={inputStyle}
+            />
+            <TextInput
+              placeholder="Academic Year (e.g. 2026-2027)"
+              placeholderTextColor={colors.textMuted}
+              value={csYear}
+              onChangeText={setCsYear}
+              style={inputStyle}
+            />
+            <TextInput
+              placeholder="Start Date (YYYY-MM-DD)"
+              placeholderTextColor={colors.textMuted}
+              value={csStart}
+              onChangeText={setCsStart}
+              style={inputStyle}
+            />
+            <TextInput
+              placeholder="End Date (YYYY-MM-DD)"
+              placeholderTextColor={colors.textMuted}
+              value={csEnd}
+              onChangeText={setCsEnd}
+              style={inputStyle}
+            />
+            <View style={styles.modalActions}>
+              <Button
+                title="Cancel"
+                variant="outline"
+                onPress={() => setCsModalVisible(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Save"
+                onPress={() => void handleCreateCourseSet()}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+        </View>
+      </Modal>
+
+      {/* Add Subject Modal */}
+      <Modal visible={subjModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <Card style={styles.modalCard}>
+            <Text style={[typography.h2, { color: colors.text }]}>
+              Add Subject
+            </Text>
+            <TextInput
+              placeholder="Subject Name (e.g. Data Structures)"
+              placeholderTextColor={colors.textMuted}
+              value={subjName}
+              onChangeText={setSubjName}
+              style={inputStyle}
+            />
+            <TextInput
+              placeholder="Subject Code (e.g. CS201)"
+              placeholderTextColor={colors.textMuted}
+              value={subjCode}
+              onChangeText={setSubjCode}
+              style={inputStyle}
+            />
+            <TextInput
+              placeholder="Required Attendance % (e.g. 75)"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="numeric"
+              value={subjReq}
+              onChangeText={setSubjReq}
+              style={inputStyle}
+            />
+            <View style={styles.modalActions}>
+              <Button
+                title="Cancel"
+                variant="outline"
+                onPress={() => setSubjModalVisible(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Add"
+                onPress={() => void handleCreateSubject()}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+        </View>
+      </Modal>
+
+      {/* Add Timetable Rule Modal */}
+      <Modal visible={ttModalVisible} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <Card style={styles.modalCard}>
+            <Text style={[typography.h2, { color: colors.text }]}>
+              Add Weekly Class
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                {subjects.map((s) => (
+                  <Pressable
+                    key={s.id}
+                    onPress={() => setTtSubjectId(s.id)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor:
+                          ttSubjectId === s.id
+                            ? colors.primaryLight
+                            : colors.surfaceElevated,
+                        borderColor:
+                          ttSubjectId === s.id ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color:
+                          ttSubjectId === s.id ? colors.primary : colors.text,
+                        fontSize: 12,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {s.code}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                {WEEKDAY_SHORT.map((day, idx) => (
+                  <Pressable
+                    key={day}
+                    onPress={() => setTtWeekday(idx)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor:
+                          ttWeekday === idx
+                            ? colors.primaryLight
+                            : colors.surfaceElevated,
+                        borderColor:
+                          ttWeekday === idx ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: ttWeekday === idx ? colors.primary : colors.text,
+                        fontSize: 12,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {day}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+            <TextInput
+              placeholder="Start Time (HH:MM, e.g. 09:00)"
+              placeholderTextColor={colors.textMuted}
+              value={ttStart}
+              onChangeText={setTtStart}
+              style={inputStyle}
+            />
+            <TextInput
+              placeholder="End Time (HH:MM, e.g. 10:00)"
+              placeholderTextColor={colors.textMuted}
+              value={ttEnd}
+              onChangeText={setTtEnd}
+              style={inputStyle}
+            />
+            <TextInput
+              placeholder="Location (optional, e.g. Room 302)"
+              placeholderTextColor={colors.textMuted}
+              value={ttLocation}
+              onChangeText={setTtLocation}
+              style={inputStyle}
+            />
+            <View style={styles.modalActions}>
+              <Button
+                title="Cancel"
+                variant="outline"
+                onPress={() => setTtModalVisible(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Save"
+                onPress={() => void handleCreateTimetable()}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  smallBtn: {
+    minHeight: 36,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+  },
+  chip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    gap: spacing.md,
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    fontSize: 15,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+});

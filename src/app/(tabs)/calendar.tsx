@@ -1,23 +1,290 @@
-import React from 'react';
-import { Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { useAcademicStore } from '@/store/useAcademicStore';
+import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { useTheme } from '@/theme/useTheme';
+import type { DayStatus } from '@/types/academic';
+import {
+  getDaysInMonth,
+  getFirstWeekdayOfMonth,
+  MONTH_NAMES,
+  toISODate,
+  WEEKDAY_SHORT,
+} from '@/utils/date';
+
+type FilterType = 'ALL' | DayStatus;
 
 export default function CalendarScreen() {
   const { colors } = useTheme();
+  const { activeCourseSet, academicDays } = useAcademicStore();
+
+  const now = new Date();
+  const [year, setYear] = useState(now.getFullYear());
+  const [month, setMonth] = useState(now.getMonth());
+  const [filter, setFilter] = useState<FilterType>('ALL');
+
+  const todayIso = toISODate(now);
+
+  const cells = useMemo(() => {
+    const firstDay = getFirstWeekdayOfMonth(year, month);
+    const totalDays = getDaysInMonth(year, month);
+    const result: ({ day: number; iso: string } | null)[] = [];
+
+    for (let i = 0; i < firstDay; i++) {
+      result.push(null);
+    }
+    for (let d = 1; d <= totalDays; d++) {
+      const mStr = String(month + 1).padStart(2, '0');
+      const dStr = String(d).padStart(2, '0');
+      result.push({ day: d, iso: `${year}-${mStr}-${dStr}` });
+    }
+    return result;
+  }, [year, month]);
+
+  const goPrevMonth = () => {
+    if (month === 0) {
+      setMonth(11);
+      setYear((y) => y - 1);
+    } else {
+      setMonth((m) => m - 1);
+    }
+  };
+
+  const goNextMonth = () => {
+    if (month === 11) {
+      setMonth(0);
+      setYear((y) => y + 1);
+    } else {
+      setMonth((m) => m + 1);
+    }
+  };
+
+  const getStatusColor = (status: DayStatus) => {
+    if (status === 'HOLIDAY') return colors.danger;
+    if (status === 'BUFFER_DAY') return colors.warning;
+    return colors.success;
+  };
 
   return (
     <ScreenContainer>
       <Text style={[typography.h1, { color: colors.text }]}>
         Academic Calendar
       </Text>
-      <EmptyState
-        icon="calendar-outline"
-        title="Calendar Ready"
-        description="Full-year monthly calendar with Class Days, Holidays, Buffer Days, Exams, and Quizzes will be built in Phase 2."
-      />
+
+      {!activeCourseSet ? (
+        <EmptyState
+          icon="calendar-outline"
+          title="No Active Semester"
+          description="Create a course set in the Courses tab to manage your academic calendar."
+          actionLabel="Go to Courses"
+          onAction={() => router.push('/(tabs)/courses')}
+        />
+      ) : (
+        <>
+          <View style={styles.filterRow}>
+            {(
+              [
+                { label: 'All', value: 'ALL' },
+                { label: 'Class Day', value: 'CLASS_DAY' },
+                { label: 'Holiday', value: 'HOLIDAY' },
+                { label: 'Buffer', value: 'BUFFER_DAY' },
+              ] as { label: string; value: FilterType }[]
+            ).map((item) => (
+              <Pressable
+                key={item.value}
+                onPress={() => setFilter(item.value)}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor:
+                      filter === item.value
+                        ? colors.primaryLight
+                        : colors.surface,
+                    borderColor:
+                      filter === item.value ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color:
+                      filter === item.value
+                        ? colors.primary
+                        : colors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: '600',
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <Card>
+            <View style={styles.monthHeader}>
+              <Pressable onPress={goPrevMonth} style={styles.navBtn}>
+                <Ionicons name="chevron-back" size={20} color={colors.text} />
+              </Pressable>
+              <Text style={[typography.h3, { color: colors.text }]}>
+                {MONTH_NAMES[month]} {year}
+              </Text>
+              <Pressable onPress={goNextMonth} style={styles.navBtn}>
+                <Ionicons
+                  name="chevron-forward"
+                  size={20}
+                  color={colors.text}
+                />
+              </Pressable>
+            </View>
+
+            <View style={styles.weekHeader}>
+              {WEEKDAY_SHORT.map((w) => (
+                <Text
+                  key={w}
+                  style={[
+                    styles.weekLabel,
+                    { color: colors.textMuted },
+                  ]}
+                >
+                  {w}
+                </Text>
+              ))}
+            </View>
+
+            <View style={styles.grid}>
+              {cells.map((cell, idx) => {
+                if (!cell) {
+                  return <View key={`empty_${idx}`} style={styles.cell} />;
+                }
+
+                const dayRecord = academicDays[cell.iso];
+                const status: DayStatus = dayRecord?.dayStatus ?? 'CLASS_DAY';
+                const dimmed = filter !== 'ALL' && filter !== status;
+                const isToday = cell.iso === todayIso;
+                const dotColor = getStatusColor(status);
+
+                return (
+                  <Pressable
+                    key={cell.iso}
+                    onPress={() => router.push(`/day/${cell.iso}`)}
+                    style={[
+                      styles.cell,
+                      isToday && {
+                        borderColor: colors.primary,
+                        borderWidth: 1.5,
+                        backgroundColor: colors.primaryLight,
+                      },
+                      dimmed && { opacity: 0.25 },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: isToday ? colors.primary : colors.text,
+                        fontWeight: isToday ? '700' : '500',
+                        fontSize: 14,
+                      }}
+                    >
+                      {cell.day}
+                    </Text>
+                    <View
+                      style={[styles.dot, { backgroundColor: dotColor }]}
+                    />
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Card>
+
+          <Card>
+            <View style={styles.legendRow}>
+              <View style={styles.legendItem}>
+                <View style={[styles.dot, { backgroundColor: colors.success }]} />
+                <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                  Class Day
+                </Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.dot, { backgroundColor: colors.danger }]} />
+                <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                  Holiday
+                </Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.dot, { backgroundColor: colors.warning }]} />
+                <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                  Buffer Day
+                </Text>
+              </View>
+            </View>
+          </Card>
+        </>
+      )}
     </ScreenContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  filterRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    flexWrap: 'wrap',
+  },
+  filterChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radius.full,
+    borderWidth: 1,
+  },
+  monthHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: spacing.md,
+  },
+  navBtn: {
+    padding: spacing.xs,
+  },
+  weekHeader: {
+    flexDirection: 'row',
+    marginBottom: spacing.xs,
+  },
+  weekLabel: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  cell: {
+    width: '14.2857%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    gap: 3,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  legendRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+});
