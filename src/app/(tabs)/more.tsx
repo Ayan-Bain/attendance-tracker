@@ -39,6 +39,24 @@ export default function MoreScreen() {
   } = useAcademicStore();
   const [prefs, setPrefs] = useState(DEFAULT_NOTIFICATION_PREFS);
   const [overrideDate, setOverrideDate] = useState(toISODate(new Date()));
+  const [draftDayStatus, setDraftDayStatus] = useState<DayStatus>(
+    academicDays[overrideDate]?.dayStatus ?? 'CLASS_DAY'
+  );
+  const [draftWeekday, setDraftWeekday] = useState<number | null>(
+    dayWeekdayOverrides[overrideDate] ?? null
+  );
+
+  const handleOverrideDateChange = (newDate: string) => {
+    setOverrideDate(newDate);
+    setDraftDayStatus(academicDays[newDate]?.dayStatus ?? 'CLASS_DAY');
+    setDraftWeekday(dayWeekdayOverrides[newDate] ?? null);
+  };
+
+  const handleSaveDayOverride = async () => {
+    await setDayStatus(db, overrideDate, draftDayStatus);
+    await setDayWeekdayOverride(db, overrideDate, draftWeekday);
+    Alert.alert('Saved', `Updated schedule settings for ${overrideDate}.`);
+  };
 
   const handleLocalBackup = async () => {
     const payload = await exportLocalBackup(db);
@@ -139,7 +157,7 @@ export default function MoreScreen() {
             <DatePickerField
               label="Select Date"
               value={overrideDate}
-              onChange={(d) => setOverrideDate(d ?? toISODate(new Date()))}
+              onChange={(d) => handleOverrideDateChange(d ?? toISODate(new Date()))}
             />
             <Text style={[typography.label, { color: colors.textSecondary }]}>
               Day Status
@@ -151,19 +169,15 @@ export default function MoreScreen() {
                   { label: 'Holiday', value: 'HOLIDAY' },
                   { label: 'Buffer', value: 'BUFFER_DAY' },
                 ] as { label: string; value: DayStatus }[]
-              ).map((opt) => {
-                const current =
-                  academicDays[overrideDate]?.dayStatus ?? 'CLASS_DAY';
-                return (
-                  <Button
-                    key={opt.value}
-                    title={opt.label}
-                    variant={current === opt.value ? 'primary' : 'outline'}
-                    onPress={() => void setDayStatus(db, overrideDate, opt.value)}
-                    style={{ flex: 1 }}
-                  />
-                );
-              })}
+              ).map((opt) => (
+                <Button
+                  key={opt.value}
+                  title={opt.label}
+                  variant={draftDayStatus === opt.value ? 'primary' : 'outline'}
+                  onPress={() => setDraftDayStatus(opt.value)}
+                  style={{ flex: 1 }}
+                />
+              ))}
             </View>
             <Text style={[typography.label, { color: colors.textSecondary }]}>
               Follow Weekday Timetable
@@ -175,30 +189,22 @@ export default function MoreScreen() {
             >
               <Button
                 title="Normal"
-                variant={
-                  dayWeekdayOverrides[overrideDate] === undefined
-                    ? 'primary'
-                    : 'outline'
-                }
-                onPress={() =>
-                  void setDayWeekdayOverride(db, overrideDate, null)
-                }
+                variant={draftWeekday === null ? 'primary' : 'outline'}
+                onPress={() => setDraftWeekday(null)}
               />
               {[1, 2, 3, 4, 5, 6].map((wd) => (
                 <Button
                   key={wd}
                   title={`Working ${WEEKDAY_SHORT[wd]}`}
-                  variant={
-                    dayWeekdayOverrides[overrideDate] === wd
-                      ? 'primary'
-                      : 'outline'
-                  }
-                  onPress={() =>
-                    void setDayWeekdayOverride(db, overrideDate, wd)
-                  }
+                  variant={draftWeekday === wd ? 'primary' : 'outline'}
+                  onPress={() => setDraftWeekday(wd)}
                 />
               ))}
             </ScrollView>
+            <Button
+              title="Save"
+              onPress={() => void handleSaveDayOverride()}
+            />
           </>
         )}
       </Card>

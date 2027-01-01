@@ -71,6 +71,7 @@ export function WheelTimePicker({
         ]}
       >
         <ScrollView
+          nestedScrollEnabled
           showsVerticalScrollIndicator={false}
           snapToInterval={ITEM_HEIGHT}
           decelerationRate="fast"
@@ -99,6 +100,7 @@ export function WheelTimePicker({
         <Text style={[styles.colon, { color: colors.text }]}>:</Text>
 
         <ScrollView
+          nestedScrollEnabled
           showsVerticalScrollIndicator={false}
           snapToInterval={ITEM_HEIGHT}
           decelerationRate="fast"

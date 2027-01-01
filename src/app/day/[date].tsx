@@ -12,7 +12,7 @@ import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { useTheme } from '@/theme/useTheme';
 import type { DayStatus } from '@/types/academic';
-import { formatReadableDate } from '@/utils/date';
+import { formatReadableDate, WEEKDAY_SHORT } from '@/utils/date';
 import { getScheduledRulesForDate } from '@/utils/schedule';
 
 const STATUS_OPTIONS: {
@@ -72,6 +72,11 @@ export default function DayDetailsScreen() {
           <Text style={[typography.caption, { color: colors.textSecondary }]}>
             {isoDate ? formatReadableDate(isoDate) : ''}
           </Text>
+          {isoDate && dayWeekdayOverrides[isoDate] !== undefined ? (
+            <Text style={[typography.caption, { color: colors.primary, fontWeight: '600' }]}>
+              Schedule Override: Working {WEEKDAY_SHORT[dayWeekdayOverrides[isoDate]]}
+            </Text>
+          ) : null}
         </View>
         <Badge
           label={
