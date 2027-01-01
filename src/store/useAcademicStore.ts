@@ -1,6 +1,6 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { create } from 'zustand';
-import { TIMETABLE_SLOTS } from '@/constants/timetableSlots';
+import { TIMETABLE_SLOTS, type SlotSession } from '@/constants/timetableSlots';
 import * as academicDayRepo from '@/db/repositories/academicDayRepo';
 import * as attendanceRepo from '@/db/repositories/attendanceRepo';
 import * as courseSetRepo from '@/db/repositories/courseSetRepo';
@@ -33,6 +33,8 @@ interface AcademicState {
   sessions: ClassSession[];
   attendanceRecords: Record<string, AttendanceRecord>; // keyed by sessionId
   auditLogs: AttendanceAuditLog[];
+  slotDefinitions: Record<string, SlotSession[]>;
+  dayWeekdayOverrides: Record<string, number>; // keyed by YYYY-MM-DD -> 0..6
   isLoading: boolean;
   loadAll: (db: SQLiteDatabase) => Promise<void>;
   addCourseSet: (
@@ -46,6 +48,12 @@ interface AcademicState {
     }
   ) => Promise<void>;
   switchCourseSet: (db: SQLiteDatabase, courseSetId: string) => Promise<void>;
+  updateCourseSetDuration: (
+    db: SQLiteDatabase,
+    courseSetId: string,
+    startDate: string,
+    endDate: string
+  ) => Promise<void>;
   addSubject: (
     db: SQLiteDatabase,
     input: {
@@ -70,11 +78,22 @@ interface AcademicState {
     }
   ) => Promise<void>;
   removeTimetableRule: (db: SQLiteDatabase, ruleId: string) => Promise<void>;
+  updateSlotSessions: (
+    db: SQLiteDatabase,
+    slotName: string,
+    sessions: SlotSession[]
+  ) => Promise<void>;
+  resetSlotsToDefault: (db: SQLiteDatabase) => Promise<void>;
   setDayStatus: (
     db: SQLiteDatabase,
     date: string,
     dayStatus: DayStatus,
     notes?: string | null
+  ) => Promise<void>;
+  setDayWeekdayOverride: (
+    db: SQLiteDatabase,
+    date: string,
+    weekday: number | null
   ) => Promise<void>;
   addEvent: (
     db: SQLiteDatabase,
@@ -119,6 +138,8 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   sessions: [],
   attendanceRecords: {},
   auditLogs: [],
+  slotDefinitions: TIMETABLE_SLOTS,
+  dayWeekdayOverrides: {},
   isLoading: false,
 
   loadAll: async (db) => {
@@ -140,7 +161,7 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
         return;
       }
 
-      const [subjects, timetableRules, daysList, events, sessions, records, auditLogs] =
+      const [subjects, timetableRules, daysList, events, sessions, records, auditLogs, customSlotsRow, dayOverridesRow] =
         await Promise.all([
           subjectRepo.getSubjectsByCourseSet(db, activeCourseSet.id),
           timetableRepo.getTimetableByCourseSet(db, activeCourseSet.id),
@@ -149,7 +170,33 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
           attendanceRepo.getSessionsByCourseSet(db, activeCourseSet.id),
           attendanceRepo.getAttendanceRecordsByCourseSet(db, activeCourseSet.id),
           attendanceRepo.getAuditLogsByCourseSet(db, activeCourseSet.id),
+          db.getFirstAsync<{ value: string }>(
+            'SELECT value FROM UserSettings WHERE key = ?',
+            'custom_timetable_slots'
+          ),
+          db.getFirstAsync<{ value: string }>(
+            'SELECT value FROM UserSettings WHERE key = ?',
+            'day_weekday_overrides'
+          ),
         ]);
+
+      let slotDefinitions = TIMETABLE_SLOTS;
+      if (customSlotsRow?.value) {
+        try {
+          slotDefinitions = { ...TIMETABLE_SLOTS, ...JSON.parse(customSlotsRow.value) };
+        } catch {
+          slotDefinitions = TIMETABLE_SLOTS;
+        }
+      }
+
+      let dayWeekdayOverrides: Record<string, number> = {};
+      if (dayOverridesRow?.value) {
+        try {
+          dayWeekdayOverrides = JSON.parse(dayOverridesRow.value);
+        } catch {
+          dayWeekdayOverrides = {};
+        }
+      }
 
       const academicDays: Record<string, AcademicDay> = {};
       for (const day of daysList) {
@@ -171,6 +218,8 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
         sessions,
         attendanceRecords,
         auditLogs,
+        slotDefinitions,
+        dayWeekdayOverrides,
         isLoading: false,
       });
     } catch (error) {
@@ -192,6 +241,11 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
     await get().loadAll(db);
   },
 
+  updateCourseSetDuration: async (db, courseSetId, startDate, endDate) => {
+    await courseSetRepo.updateCourseSetDuration(db, courseSetId, startDate, endDate);
+    await get().loadAll(db);
+  },
+
   addSubject: async (db, input) => {
     const active = get().activeCourseSet;
     if (!active) return;
@@ -203,8 +257,9 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
       color: input.color,
       endDate: input.endDate,
     });
-    if (input.slotName && TIMETABLE_SLOTS[input.slotName]) {
-      for (const session of TIMETABLE_SLOTS[input.slotName]) {
+    const slots = get().slotDefinitions;
+    if (input.slotName && slots[input.slotName]) {
+      for (const session of slots[input.slotName]) {
         await timetableRepo.createTimetableRule(db, {
           courseSetId: active.id,
           subjectId: subject.id,
@@ -236,6 +291,47 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   removeTimetableRule: async (db, ruleId) => {
     await timetableRepo.deleteTimetableRule(db, ruleId);
     await get().loadAll(db);
+  },
+
+  updateSlotSessions: async (db, slotName, sessions) => {
+    const updated = {
+      ...get().slotDefinitions,
+      [slotName]: sessions,
+    };
+    const now = new Date().toISOString();
+    await db.runAsync(
+      `INSERT INTO UserSettings (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      'custom_timetable_slots',
+      JSON.stringify(updated),
+      now
+    );
+    set({ slotDefinitions: updated });
+  },
+
+  resetSlotsToDefault: async (db) => {
+    await db.runAsync('DELETE FROM UserSettings WHERE key = ?', 'custom_timetable_slots');
+    set({ slotDefinitions: TIMETABLE_SLOTS });
+  },
+
+  setDayWeekdayOverride: async (db, date, weekday) => {
+    const updated = { ...get().dayWeekdayOverrides };
+    if (weekday === null) {
+      delete updated[date];
+    } else {
+      updated[date] = weekday;
+    }
+    const now = new Date().toISOString();
+    await db.runAsync(
+      `INSERT INTO UserSettings (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      'day_weekday_overrides',
+      JSON.stringify(updated),
+      now
+    );
+    set({ dayWeekdayOverrides: updated });
   },
 
   setDayStatus: async (db, date, dayStatus, notes) => {
@@ -276,11 +372,11 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   },
 
   ensureSessionsForDate: async (db, date) => {
-    const { activeCourseSet, timetableRules, academicDays } = get();
+    const { activeCourseSet, timetableRules, academicDays, dayWeekdayOverrides } = get();
     if (!activeCourseSet) return;
     const dayStatus = academicDays[date]?.dayStatus ?? 'CLASS_DAY';
     if (dayStatus !== 'CLASS_DAY') return;
-    const weekday = parseISODate(date).getDay();
+    const weekday = dayWeekdayOverrides[date] ?? parseISODate(date).getDay();
     const rules = timetableRules.filter((r) => r.weekday === weekday);
     if (rules.length === 0) return;
     await attendanceRepo.ensureSessionsForDate(db, activeCourseSet.id, date, rules);

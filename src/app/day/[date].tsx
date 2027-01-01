@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
@@ -28,26 +28,25 @@ export default function DayDetailsScreen() {
   const { date } = useLocalSearchParams<{ date: string }>();
   const { colors } = useTheme();
   const db = useSQLiteContext();
-  const { academicDays, timetableRules, subjects, events, setDayStatus } =
-    useAcademicStore();
+  const {
+    academicDays,
+    timetableRules,
+    subjects,
+    events,
+    setDayStatus,
+    dayWeekdayOverrides,
+  } = useAcademicStore();
 
   const isoDate = date ?? '';
   const dayRecord = academicDays[isoDate];
   const currentStatus: DayStatus = dayRecord?.dayStatus ?? 'CLASS_DAY';
   const [notes, setNotes] = useState(dayRecord?.notes ?? '');
 
-  useEffect(() => {
-    setNotes(dayRecord?.notes ?? '');
-  }, [dayRecord?.notes]);
-
-  const weekday = isoDate ? parseISODate(isoDate).getDay() : 0;
+  const weekday = isoDate
+    ? (dayWeekdayOverrides[isoDate] ?? parseISODate(isoDate).getDay())
+    : 0;
   const scheduledClasses = timetableRules.filter((r) => r.weekday === weekday);
   const dayEvents = events.filter((e) => e.date === isoDate);
-
-  const handleStatusChange = async (status: DayStatus) => {
-    if (!isoDate) return;
-    await setDayStatus(db, isoDate, status, notes);
-  };
 
   const handleSaveNotes = async () => {
     if (!isoDate) return;
@@ -79,28 +78,6 @@ export default function DayDetailsScreen() {
           }
         />
       </View>
-
-      <Card>
-        <Text
-          style={[
-            typography.h3,
-            { color: colors.text, marginBottom: spacing.sm },
-          ]}
-        >
-          Day Status
-        </Text>
-        <View style={styles.statusRow}>
-          {STATUS_OPTIONS.map((opt) => (
-            <Button
-              key={opt.value}
-              title={opt.label}
-              variant={currentStatus === opt.value ? 'primary' : 'outline'}
-              onPress={() => void handleStatusChange(opt.value)}
-              style={{ flex: 1 }}
-            />
-          ))}
-        </View>
-      </Card>
 
       <Card>
         <Text

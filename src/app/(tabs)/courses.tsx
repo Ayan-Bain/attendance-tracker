@@ -17,6 +17,8 @@ import { Card } from '@/components/Card';
 import { DatePickerField } from '@/components/DatePickerField';
 import { EmptyState } from '@/components/EmptyState';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { SlotEditorModal } from '@/components/SlotEditorModal';
+import { WeeklyTimetableGrid } from '@/components/WeeklyTimetableGrid';
 import { WheelTimePicker } from '@/components/WheelTimePicker';
 import { SLOT_NAMES } from '@/constants/timetableSlots';
 import { useAcademicStore } from '@/store/useAcademicStore';
@@ -35,6 +37,7 @@ export default function CoursesScreen() {
     timetableRules,
     addCourseSet,
     switchCourseSet,
+    updateCourseSetDuration,
     addSubject,
     removeSubject,
     addTimetableRule,
@@ -46,6 +49,11 @@ export default function CoursesScreen() {
   const [csYear, setCsYear] = useState('2026-2027');
   const [csStart, setCsStart] = useState(toISODate(new Date()));
   const [csEnd, setCsEnd] = useState('2027-05-31');
+
+  const [editDurModalVisible, setEditDurModalVisible] = useState(false);
+  const [editDurStart, setEditDurStart] = useState('');
+  const [editDurEnd, setEditDurEnd] = useState('');
+  const [slotEditorVisible, setSlotEditorVisible] = useState(false);
 
   const [subjModalVisible, setSubjModalVisible] = useState(false);
   const [subjName, setSubjName] = useState('');
@@ -79,6 +87,27 @@ export default function CoursesScreen() {
     });
     setCsName('');
     setCsModalVisible(false);
+  };
+
+  const openEditDuration = () => {
+    if (!activeCourseSet) return;
+    setEditDurStart(activeCourseSet.startDate);
+    setEditDurEnd(activeCourseSet.endDate);
+    setEditDurModalVisible(true);
+  };
+
+  const handleSaveDuration = async () => {
+    if (!activeCourseSet) return;
+    if (!editDurStart.trim() || !editDurEnd.trim()) {
+      Alert.alert('Missing Dates', 'Please select both start and end dates.');
+      return;
+    }
+    if (editDurStart > editDurEnd) {
+      Alert.alert('Invalid Range', 'Start date must be before end date.');
+      return;
+    }
+    await updateCourseSetDuration(db, activeCourseSet.id, editDurStart, editDurEnd);
+    setEditDurModalVisible(false);
   };
 
   const handleCreateSubject = async () => {
@@ -174,10 +203,17 @@ export default function CoursesScreen() {
                   {activeCourseSet.endDate}
                 </Text>
               </View>
-              <Badge
-                label={isExpired ? 'Expired' : 'Active'}
-                variant={isExpired ? 'warning' : 'success'}
-              />
+              <View style={{ alignItems: 'flex-end', gap: spacing.xs }}>
+                <Badge
+                  label={isExpired ? 'Expired' : 'Active'}
+                  variant={isExpired ? 'warning' : 'success'}
+                />
+                <Pressable onPress={openEditDuration}>
+                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '600' }}>
+                    Edit Duration
+                  </Text>
+                </Pressable>
+              </View>
             </View>
 
             {courseSets.length > 1 ? (
@@ -281,20 +317,33 @@ export default function CoursesScreen() {
             <Text style={[typography.h3, { color: colors.text }]}>
               Weekly Timetable ({timetableRules.length})
             </Text>
-            <Button
-              title="+ Add Class"
-              variant="secondary"
-              onPress={() => {
-                if (subjects.length === 0) {
-                  Alert.alert('Add Subject First', 'Create a subject before adding timetable classes.');
-                  return;
-                }
-                setTtSubjectId(subjects[0].id);
-                setTtModalVisible(true);
-              }}
-              style={styles.smallBtn}
-            />
+            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              <Button
+                title="Edit Slots"
+                variant="outline"
+                onPress={() => setSlotEditorVisible(true)}
+                style={styles.smallBtn}
+              />
+              <Button
+                title="+ Add Class"
+                variant="secondary"
+                onPress={() => {
+                  if (subjects.length === 0) {
+                    Alert.alert('Add Subject First', 'Create a subject before adding timetable classes.');
+                    return;
+                  }
+                  setTtSubjectId(subjects[0].id);
+                  setTtModalVisible(true);
+                }}
+                style={styles.smallBtn}
+              />
+            </View>
           </View>
+
+          <WeeklyTimetableGrid
+            timetableRules={timetableRules}
+            subjects={subjects}
+          />
 
           {timetableRules.length === 0 ? (
             <Card>
@@ -387,6 +436,49 @@ export default function CoursesScreen() {
       </Modal>
 
       {/* Add Subject Modal */}
+      <Modal
+        visible={editDurModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setEditDurModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface }]}>
+            <Text style={[typography.h2, { color: colors.text }]}>
+              Edit Semester Duration
+            </Text>
+            <DatePickerField
+              label="Start Date"
+              value={editDurStart}
+              onChange={(d) => setEditDurStart(d ?? '')}
+            />
+            <DatePickerField
+              label="End Date"
+              value={editDurEnd}
+              onChange={(d) => setEditDurEnd(d ?? '')}
+            />
+            <View style={styles.modalActions}>
+              <Button
+                title="Cancel"
+                variant="outline"
+                onPress={() => setEditDurModalVisible(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Save"
+                onPress={() => void handleSaveDuration()}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <SlotEditorModal
+        visible={slotEditorVisible}
+        onClose={() => setSlotEditorVisible(false)}
+      />
+
       <Modal visible={subjModalVisible} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <Card style={styles.modalCard}>

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { EmptyState } from '@/components/EmptyState';
 import { ScreenContainer } from '@/components/ScreenContainer';
@@ -11,9 +12,11 @@ import { typography } from '@/theme/typography';
 import { useTheme } from '@/theme/useTheme';
 import type { DayStatus } from '@/types/academic';
 import {
+  formatReadableDate,
   getDaysInMonth,
   getFirstWeekdayOfMonth,
   MONTH_NAMES,
+  parseISODate,
   toISODate,
   WEEKDAY_SHORT,
 } from '@/utils/date';
@@ -22,7 +25,14 @@ type FilterType = 'ALL' | DayStatus;
 
 export default function CalendarScreen() {
   const { colors } = useTheme();
-  const { activeCourseSet, academicDays, events } = useAcademicStore();
+  const {
+    activeCourseSet,
+    academicDays,
+    events,
+    timetableRules,
+    subjects,
+    dayWeekdayOverrides,
+  } = useAcademicStore();
 
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -30,6 +40,7 @@ export default function CalendarScreen() {
   const [filter, setFilter] = useState<FilterType>('ALL');
 
   const todayIso = toISODate(now);
+  const [selectedDate, setSelectedDate] = useState(todayIso);
 
   const cells = useMemo(() => {
     const firstDay = getFirstWeekdayOfMonth(year, month);
@@ -171,18 +182,23 @@ export default function CalendarScreen() {
                 const hasQuiz = dayEvents.some((e) => e.eventType === 'QUIZ');
                 const dimmed = filter !== 'ALL' && filter !== status;
                 const isToday = cell.iso === todayIso;
+                const isSelected = cell.iso === selectedDate;
                 const dotColor = getStatusColor(status);
 
                 return (
                   <Pressable
                     key={cell.iso}
-                    onPress={() => router.push(`/day/${cell.iso}`)}
+                    onPress={() => setSelectedDate(cell.iso)}
                     style={[
                       styles.cell,
                       isToday && {
                         borderColor: colors.primary,
                         borderWidth: 1.5,
+                      },
+                      isSelected && {
                         backgroundColor: colors.primaryLight,
+                        borderColor: colors.primary,
+                        borderWidth: 1.5,
                       },
                       dimmed && { opacity: 0.25 },
                     ]}
@@ -245,6 +261,97 @@ export default function CalendarScreen() {
               </View>
             </View>
           </Card>
+
+          {(() => {
+            const selectedDayStatus: DayStatus =
+              academicDays[selectedDate]?.dayStatus ?? 'CLASS_DAY';
+            const effectiveWeekday =
+              dayWeekdayOverrides[selectedDate] ??
+              parseISODate(selectedDate).getDay();
+            const dayClasses =
+              selectedDayStatus === 'CLASS_DAY'
+                ? timetableRules
+                    .filter((r) => r.weekday === effectiveWeekday)
+                    .sort((a, b) => a.startTime.localeCompare(b.startTime))
+                : [];
+
+            return (
+              <Card style={{ gap: spacing.sm }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={[typography.h3, { color: colors.text }]}>
+                    {formatReadableDate(selectedDate)}
+                  </Text>
+                  <Text
+                    style={[
+                      typography.caption,
+                      {
+                        color: getStatusColor(selectedDayStatus),
+                        fontWeight: '600',
+                      },
+                    ]}
+                  >
+                    {selectedDayStatus === 'HOLIDAY'
+                      ? 'Holiday'
+                      : selectedDayStatus === 'BUFFER_DAY'
+                        ? 'Buffer Day'
+                        : 'Class Day'}
+                  </Text>
+                </View>
+
+                {dayClasses.length === 0 ? (
+                  <Text style={[typography.body, { color: colors.textSecondary }]}>
+                    No classes scheduled on this day.
+                  </Text>
+                ) : (
+                  <View style={{ gap: spacing.xs }}>
+                    {dayClasses.map((rule) => {
+                      const subj = subjects.find((s) => s.id === rule.subjectId);
+                      return (
+                        <View
+                          key={rule.id}
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            paddingVertical: 4,
+                          }}
+                        >
+                          <Text
+                            style={[
+                              typography.bodyMedium,
+                              { color: colors.text, flex: 1 },
+                            ]}
+                          >
+                            {subj?.name ?? 'Unknown Subject'}
+                          </Text>
+                          <Text
+                            style={[
+                              typography.caption,
+                              { color: colors.textSecondary },
+                            ]}
+                          >
+                            {rule.startTime} - {rule.endTime}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+
+                <Button
+                  title="Details"
+                  variant="outline"
+                  onPress={() => router.push(`/day/${selectedDate}`)}
+                />
+              </Card>
+            );
+          })()}
         </>
       )}
     </ScreenContainer>

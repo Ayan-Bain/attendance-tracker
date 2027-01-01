@@ -91,3 +91,19 @@ export async function setActiveCourseSet(
     );
   });
 }
+
+export async function updateCourseSetDuration(
+  db: SQLiteDatabase,
+  courseSetId: string,
+  startDate: string,
+  endDate: string
+): Promise<void> {
+  const now = new Date().toISOString();
+  await db.runAsync(
+    'UPDATE CourseSets SET start_date = ?, end_date = ?, updated_at = ? WHERE id = ?',
+    startDate,
+    endDate,
+    now,
+    courseSetId
+  );
+}
