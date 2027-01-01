@@ -26,6 +26,7 @@ import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { useTheme } from '@/theme/useTheme';
 import { toISODate, WEEKDAY_SHORT } from '@/utils/date';
+import { getSubjectSlotNames } from '@/utils/schedule';
 
 export default function CoursesScreen() {
   const { colors } = useTheme();
@@ -41,7 +42,7 @@ export default function CoursesScreen() {
     addSubject,
     removeSubject,
     addTimetableRule,
-    removeTimetableRule,
+    slotDefinitions,
   } = useAcademicStore();
 
   const [csModalVisible, setCsModalVisible] = useState(false);
@@ -278,39 +279,47 @@ export default function CoursesScreen() {
               </Text>
             </Card>
           ) : (
-            subjects.map((subj) => (
-              <Card key={subj.id}>
-                <View style={styles.rowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[typography.h3, { color: colors.text }]}>
-                      {subj.name}
-                    </Text>
-                    <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                      {subj.code} · Min {subj.requiredAttendancePct}%
-                      {subj.endDate ? ` · Until ${subj.endDate}` : ''}
-                    </Text>
+            subjects.map((subj) => {
+              const slotNames = getSubjectSlotNames(
+                subj.id,
+                timetableRules,
+                slotDefinitions
+              );
+              return (
+                <Card key={subj.id}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[typography.h3, { color: colors.text }]}>
+                        {subj.name}
+                      </Text>
+                      <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                        {subj.code} · Min {subj.requiredAttendancePct}%
+                        {slotNames.length > 0 ? ` · Slot ${slotNames.join(', ')}` : ''}
+                        {subj.endDate ? ` · Until ${subj.endDate}` : ''}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() =>
+                        Alert.alert('Delete Subject', `Remove ${subj.name}?`, [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Delete',
+                            style: 'destructive',
+                            onPress: () => void removeSubject(db, subj.id),
+                          },
+                        ])
+                      }
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={20}
+                        color={colors.danger}
+                      />
+                    </Pressable>
                   </View>
-                  <Pressable
-                    onPress={() =>
-                      Alert.alert('Delete Subject', `Remove ${subj.name}?`, [
-                        { text: 'Cancel', style: 'cancel' },
-                        {
-                          text: 'Delete',
-                          style: 'destructive',
-                          onPress: () => void removeSubject(db, subj.id),
-                        },
-                      ])
-                    }
-                  >
-                    <Ionicons
-                      name="trash-outline"
-                      size={20}
-                      color={colors.danger}
-                    />
-                  </Pressable>
-                </View>
-              </Card>
-            ))
+                </Card>
+              );
+            })
           )}
 
           <View style={styles.sectionHeader}>
@@ -351,35 +360,7 @@ export default function CoursesScreen() {
                 No weekly classes configured yet.
               </Text>
             </Card>
-          ) : (
-            timetableRules.map((rule) => {
-              const subj = subjects.find((s) => s.id === rule.subjectId);
-              return (
-                <Card key={rule.id}>
-                  <View style={styles.rowBetween}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[typography.bodyMedium, { color: colors.text }]}>
-                        {subj?.name ?? 'Unknown Subject'} ({subj?.code ?? ''})
-                      </Text>
-                      <Text style={[typography.caption, { color: colors.textSecondary }]}>
-                        {WEEKDAY_SHORT[rule.weekday]} · {rule.startTime} - {rule.endTime}
-                        {rule.location ? ` · ${rule.location}` : ''}
-                      </Text>
-                    </View>
-                    <Pressable
-                      onPress={() => void removeTimetableRule(db, rule.id)}
-                    >
-                      <Ionicons
-                        name="close-circle-outline"
-                        size={20}
-                        color={colors.textMuted}
-                      />
-                    </Pressable>
-                  </View>
-                </Card>
-              );
-            })
-          )}
+          ) : null}
         </>
       )}
 

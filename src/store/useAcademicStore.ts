@@ -22,6 +22,7 @@ import type {
 } from '@/types/attendance';
 import type { AcademicEvent, RecurrenceEditScope } from '@/types/events';
 import { parseISODate } from '@/utils/date';
+import { getScheduledRulesForDate } from '@/utils/schedule';
 
 interface AcademicState {
   courseSets: CourseSet[];
@@ -294,6 +295,7 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   },
 
   updateSlotSessions: async (db, slotName, sessions) => {
+    const oldSessions = get().slotDefinitions[slotName] ?? [];
     const updated = {
       ...get().slotDefinitions,
       [slotName]: sessions,
@@ -307,11 +309,93 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
       JSON.stringify(updated),
       now
     );
+
+    const active = get().activeCourseSet;
+    if (active && oldSessions.length > 0) {
+      const currentRules = get().timetableRules;
+      const matchingRules = currentRules.filter((r) =>
+        oldSessions.some(
+          (s) =>
+            s.weekday === r.weekday &&
+            s.startTime === r.startTime &&
+            s.endTime === r.endTime
+        )
+      );
+      if (matchingRules.length > 0) {
+        const subjectLocations = new Map<string, string | null>();
+        for (const r of matchingRules) {
+          if (!subjectLocations.has(r.subjectId)) {
+            subjectLocations.set(r.subjectId, r.location);
+          }
+          await timetableRepo.deleteTimetableRule(db, r.id);
+        }
+        for (const [subjectId, location] of subjectLocations.entries()) {
+          for (const s of sessions) {
+            await timetableRepo.createTimetableRule(db, {
+              courseSetId: active.id,
+              subjectId,
+              weekday: s.weekday,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              location: location ?? undefined,
+            });
+          }
+        }
+        await get().loadAll(db);
+        return;
+      }
+    }
+
     set({ slotDefinitions: updated });
   },
 
   resetSlotsToDefault: async (db) => {
+    const currentSlots = get().slotDefinitions;
     await db.runAsync('DELETE FROM UserSettings WHERE key = ?', 'custom_timetable_slots');
+
+    const active = get().activeCourseSet;
+    if (active) {
+      const currentRules = get().timetableRules;
+      let changed = false;
+      for (const [slotName, oldSessions] of Object.entries(currentSlots)) {
+        const defaultSessions = TIMETABLE_SLOTS[slotName] ?? [];
+        const matchingRules = currentRules.filter((r) =>
+          oldSessions.some(
+            (s) =>
+              s.weekday === r.weekday &&
+              s.startTime === r.startTime &&
+              s.endTime === r.endTime
+          )
+        );
+        if (matchingRules.length > 0) {
+          changed = true;
+          const subjectLocations = new Map<string, string | null>();
+          for (const r of matchingRules) {
+            if (!subjectLocations.has(r.subjectId)) {
+              subjectLocations.set(r.subjectId, r.location);
+            }
+            await timetableRepo.deleteTimetableRule(db, r.id);
+          }
+          for (const [subjectId, location] of subjectLocations.entries()) {
+            for (const s of defaultSessions) {
+              await timetableRepo.createTimetableRule(db, {
+                courseSetId: active.id,
+                subjectId,
+                weekday: s.weekday,
+                startTime: s.startTime,
+                endTime: s.endTime,
+                location: location ?? undefined,
+              });
+            }
+          }
+        }
+      }
+      if (changed) {
+        await get().loadAll(db);
+        return;
+      }
+    }
+
     set({ slotDefinitions: TIMETABLE_SLOTS });
   },
 
@@ -372,12 +456,22 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
   },
 
   ensureSessionsForDate: async (db, date) => {
-    const { activeCourseSet, timetableRules, academicDays, dayWeekdayOverrides } = get();
+    const {
+      activeCourseSet,
+      timetableRules,
+      academicDays,
+      dayWeekdayOverrides,
+      subjects,
+    } = get();
     if (!activeCourseSet) return;
-    const dayStatus = academicDays[date]?.dayStatus ?? 'CLASS_DAY';
-    if (dayStatus !== 'CLASS_DAY') return;
-    const weekday = dayWeekdayOverrides[date] ?? parseISODate(date).getDay();
-    const rules = timetableRules.filter((r) => r.weekday === weekday);
+    const rules = getScheduledRulesForDate({
+      date,
+      activeCourseSet,
+      academicDays,
+      dayWeekdayOverrides,
+      timetableRules,
+      subjects,
+    });
     if (rules.length === 0) return;
     await attendanceRepo.ensureSessionsForDate(db, activeCourseSet.id, date, rules);
     await get().loadAll(db);

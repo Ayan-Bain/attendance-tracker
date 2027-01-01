@@ -16,10 +16,10 @@ import {
   getDaysInMonth,
   getFirstWeekdayOfMonth,
   MONTH_NAMES,
-  parseISODate,
   toISODate,
   WEEKDAY_SHORT,
 } from '@/utils/date';
+import { getScheduledRulesForDate } from '@/utils/schedule';
 
 type FilterType = 'ALL' | DayStatus;
 
@@ -265,15 +265,14 @@ export default function CalendarScreen() {
           {(() => {
             const selectedDayStatus: DayStatus =
               academicDays[selectedDate]?.dayStatus ?? 'CLASS_DAY';
-            const effectiveWeekday =
-              dayWeekdayOverrides[selectedDate] ??
-              parseISODate(selectedDate).getDay();
-            const dayClasses =
-              selectedDayStatus === 'CLASS_DAY'
-                ? timetableRules
-                    .filter((r) => r.weekday === effectiveWeekday)
-                    .sort((a, b) => a.startTime.localeCompare(b.startTime))
-                : [];
+            const dayClasses = getScheduledRulesForDate({
+              date: selectedDate,
+              activeCourseSet,
+              academicDays,
+              dayWeekdayOverrides,
+              timetableRules,
+              subjects,
+            });
 
             return (
               <Card style={{ gap: spacing.sm }}>

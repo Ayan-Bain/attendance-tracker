@@ -12,7 +12,8 @@ import { radius, spacing } from '@/theme/spacing';
 import { typography } from '@/theme/typography';
 import { useTheme } from '@/theme/useTheme';
 import type { DayStatus } from '@/types/academic';
-import { formatReadableDate, parseISODate } from '@/utils/date';
+import { formatReadableDate } from '@/utils/date';
+import { getScheduledRulesForDate } from '@/utils/schedule';
 
 const STATUS_OPTIONS: {
   label: string;
@@ -29,6 +30,7 @@ export default function DayDetailsScreen() {
   const { colors } = useTheme();
   const db = useSQLiteContext();
   const {
+    activeCourseSet,
     academicDays,
     timetableRules,
     subjects,
@@ -42,10 +44,14 @@ export default function DayDetailsScreen() {
   const currentStatus: DayStatus = dayRecord?.dayStatus ?? 'CLASS_DAY';
   const [notes, setNotes] = useState(dayRecord?.notes ?? '');
 
-  const weekday = isoDate
-    ? (dayWeekdayOverrides[isoDate] ?? parseISODate(isoDate).getDay())
-    : 0;
-  const scheduledClasses = timetableRules.filter((r) => r.weekday === weekday);
+  const scheduledClasses = getScheduledRulesForDate({
+    date: isoDate,
+    activeCourseSet,
+    academicDays,
+    dayWeekdayOverrides,
+    timetableRules,
+    subjects,
+  });
   const dayEvents = events.filter((e) => e.date === isoDate);
 
   const handleSaveNotes = async () => {
