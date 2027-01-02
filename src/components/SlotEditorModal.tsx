@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSQLiteContext } from 'expo-sqlite';
 import React, { useState } from 'react';
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -11,6 +10,11 @@ import {
   View,
 } from 'react-native';
 import { Button } from '@/components/Button';
+import {
+  CustomAlertModal,
+  type CustomAlertButton,
+} from '@/components/CustomAlertModal';
+import { LoadingModal } from '@/components/LoadingModal';
 import { WheelTimePicker } from '@/components/WheelTimePicker';
 import { SLOT_NAMES, type SlotSession } from '@/constants/timetableSlots';
 import { useAcademicStore } from '@/store/useAcademicStore';
@@ -31,6 +35,17 @@ export function SlotEditorModal({ visible, onClose }: SlotEditorModalProps) {
     useAcademicStore();
 
   const [selectedSlot, setSelectedSlot] = useState<string>(SLOT_NAMES[0]);
+  const [isSaving, setIsSaving] = useState(false);
+  const [activeTimeEdit, setActiveTimeEdit] = useState<{
+    idx: number;
+    field: 'startTime' | 'endTime';
+  } | null>(null);
+  const [alertState, setAlertState] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    buttons?: CustomAlertButton[];
+  }>({ visible: false, title: '', message: '' });
   const [sessions, setSessions] = useState<SlotSession[]>(() =>
     (slotDefinitions[SLOT_NAMES[0]] ?? []).map((s) => ({ ...s }))
   );
@@ -63,36 +78,52 @@ export function SlotEditorModal({ visible, onClose }: SlotEditorModalProps) {
   const handleSave = async () => {
     for (const s of sessions) {
       if (s.startTime >= s.endTime) {
-        Alert.alert(
-          'Invalid Time',
-          'Start time must be earlier than end time for all sessions.'
-        );
+        setAlertState({
+          visible: true,
+          title: 'Invalid Time',
+          message: 'Start time must be earlier than end time for all sessions.',
+        });
         return;
       }
     }
-    await updateSlotSessions(db, selectedSlot, sessions);
-    Alert.alert('Saved', `Slot ${selectedSlot} timings updated.`);
+    setIsSaving(true);
+    try {
+      await updateSlotSessions(db, selectedSlot, sessions);
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleReset = () => {
-    Alert.alert(
-      'Reset to Default',
-      'Restore all weekly slot timings (A, B, C...) to their default schedule?',
-      [
+    setAlertState({
+      visible: true,
+      title: 'Reset to Default',
+      message: 'Restore all weekly slot timings (A, B, C...) to their default schedule?',
+      buttons: [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Reset',
           style: 'destructive',
           onPress: async () => {
-            await resetSlotsToDefault(db);
-            const defaults = useAcademicStore.getState().slotDefinitions[selectedSlot] ?? [];
-            setSessions(defaults.map((s) => ({ ...s })));
-            Alert.alert('Reset Complete', 'All slot timings restored to default.');
+            setIsSaving(true);
+            try {
+              await resetSlotsToDefault(db);
+              const defaults = useAcademicStore.getState().slotDefinitions[selectedSlot] ?? [];
+              setSessions(defaults.map((s) => ({ ...s })));
+              onClose();
+            } finally {
+              setIsSaving(false);
+            }
           },
         },
-      ]
-    );
+      ],
+    });
   };
+
+  if (!visible) {
+    return null;
+  }
 
   return (
     <Modal
@@ -208,24 +239,44 @@ export function SlotEditorModal({ visible, onClose }: SlotEditorModalProps) {
                 </View>
 
                 <View style={styles.timeRow}>
-                  <View style={{ flex: 1 }}>
-                    <WheelTimePicker
-                      label="Start"
-                      value={session.startTime}
-                      onChange={(t) =>
-                        handleUpdateSession(idx, { startTime: t })
-                      }
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <WheelTimePicker
-                      label="End"
-                      value={session.endTime}
-                      onChange={(t) =>
-                        handleUpdateSession(idx, { endTime: t })
-                      }
-                    />
-                  </View>
+                  <Pressable
+                    onPress={() =>
+                      setActiveTimeEdit({ idx, field: 'startTime' })
+                    }
+                    style={[
+                      styles.timeBtn,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                      Start
+                    </Text>
+                    <Text style={[typography.bodyMedium, { color: colors.text }]}>
+                      {session.startTime}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() =>
+                      setActiveTimeEdit({ idx, field: 'endTime' })
+                    }
+                    style={[
+                      styles.timeBtn,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[typography.caption, { color: colors.textSecondary }]}>
+                      End
+                    </Text>
+                    <Text style={[typography.bodyMedium, { color: colors.text }]}>
+                      {session.endTime}
+                    </Text>
+                  </Pressable>
                 </View>
               </View>
             ))}
@@ -252,6 +303,49 @@ export function SlotEditorModal({ visible, onClose }: SlotEditorModalProps) {
           </View>
         </View>
       </View>
+      <Modal
+        visible={activeTimeEdit !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveTimeEdit(null)}
+      >
+        <View style={styles.overlay}>
+          <View style={[styles.timePickerCard, { backgroundColor: colors.surface }]}>
+            {activeTimeEdit ? (
+              <>
+                <WheelTimePicker
+                  label={
+                    activeTimeEdit.field === 'startTime'
+                      ? 'Start Time'
+                      : 'End Time'
+                  }
+                  value={
+                    sessions[activeTimeEdit.idx]?.[activeTimeEdit.field] ??
+                    '08:00'
+                  }
+                  onChange={(t) =>
+                    handleUpdateSession(activeTimeEdit.idx, {
+                      [activeTimeEdit.field]: t,
+                    })
+                  }
+                />
+                <Button
+                  title="Done"
+                  onPress={() => setActiveTimeEdit(null)}
+                />
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+      <LoadingModal visible={isSaving} message="Updating slots..." />
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        buttons={alertState.buttons}
+        onDismiss={() => setAlertState((prev) => ({ ...prev, visible: false }))}
+      />
     </Modal>
   );
 }
@@ -308,6 +402,19 @@ const styles = StyleSheet.create({
   timeRow: {
     flexDirection: 'row',
     gap: spacing.sm,
+  },
+  timeBtn: {
+    flex: 1,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    gap: 2,
+  },
+  timePickerCard: {
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.md,
   },
   actions: {
     flexDirection: 'row',

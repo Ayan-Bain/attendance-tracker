@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSQLiteContext } from 'expo-sqlite';
 import React, { useState } from 'react';
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -14,8 +13,13 @@ import {
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import {
+  CustomAlertModal,
+  type CustomAlertButton,
+} from '@/components/CustomAlertModal';
 import { DatePickerField } from '@/components/DatePickerField';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingModal } from '@/components/LoadingModal';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { SlotEditorModal } from '@/components/SlotEditorModal';
 import { WeeklyTimetableGrid } from '@/components/WeeklyTimetableGrid';
@@ -40,6 +44,7 @@ export default function CoursesScreen() {
     switchCourseSet,
     updateCourseSetDuration,
     addSubject,
+    updateSubject,
     removeSubject,
     addTimetableRule,
     slotDefinitions,
@@ -55,8 +60,24 @@ export default function CoursesScreen() {
   const [editDurStart, setEditDurStart] = useState('');
   const [editDurEnd, setEditDurEnd] = useState('');
   const [slotEditorVisible, setSlotEditorVisible] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [alertState, setAlertState] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    buttons?: CustomAlertButton[];
+  }>({ visible: false, title: '', message: '' });
+
+  const showAlert = (
+    title: string,
+    message: string,
+    buttons?: CustomAlertButton[]
+  ) => {
+    setAlertState({ visible: true, title, message, buttons });
+  };
 
   const [subjModalVisible, setSubjModalVisible] = useState(false);
+  const [editingSubjectId, setEditingSubjectId] = useState<string | null>(null);
   const [subjName, setSubjName] = useState('');
   const [subjCode, setSubjCode] = useState('');
   const [subjReq, setSubjReq] = useState('75');
@@ -76,18 +97,23 @@ export default function CoursesScreen() {
 
   const handleCreateCourseSet = async () => {
     if (!csName.trim() || !csYear.trim() || !csStart.trim() || !csEnd.trim()) {
-      Alert.alert('Missing Fields', 'Please fill in all semester fields.');
+      showAlert('Missing Fields', 'Please fill in all semester fields.');
       return;
     }
-    await addCourseSet(db, {
-      name: csName,
-      academicYear: csYear,
-      startDate: csStart,
-      endDate: csEnd,
-      setActive: true,
-    });
-    setCsName('');
-    setCsModalVisible(false);
+    setIsProcessing(true);
+    try {
+      await addCourseSet(db, {
+        name: csName,
+        academicYear: csYear,
+        startDate: csStart,
+        endDate: csEnd,
+        setActive: true,
+      });
+      setCsName('');
+      setCsModalVisible(false);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const openEditDuration = () => {
@@ -100,52 +126,84 @@ export default function CoursesScreen() {
   const handleSaveDuration = async () => {
     if (!activeCourseSet) return;
     if (!editDurStart.trim() || !editDurEnd.trim()) {
-      Alert.alert('Missing Dates', 'Please select both start and end dates.');
+      showAlert('Missing Dates', 'Please select both start and end dates.');
       return;
     }
     if (editDurStart > editDurEnd) {
-      Alert.alert('Invalid Range', 'Start date must be before end date.');
+      showAlert('Invalid Range', 'Start date must be before end date.');
       return;
     }
-    await updateCourseSetDuration(db, activeCourseSet.id, editDurStart, editDurEnd);
-    setEditDurModalVisible(false);
+    setIsProcessing(true);
+    try {
+      await updateCourseSetDuration(db, activeCourseSet.id, editDurStart, editDurEnd);
+      setEditDurModalVisible(false);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const openEditSubject = (subj: (typeof subjects)[number], currentSlot: string) => {
+    setEditingSubjectId(subj.id);
+    setSubjName(subj.name);
+    setSubjCode(subj.code);
+    setSubjReq(String(subj.requiredAttendancePct));
+    setSubjSlot(currentSlot);
+    setSubjLocation('');
+    setSubjEndDate(subj.endDate);
+    setSubjModalVisible(true);
   };
 
   const handleCreateSubject = async () => {
     if (!subjName.trim() || !subjCode.trim()) {
-      Alert.alert('Missing Fields', 'Please enter subject name and code.');
+      showAlert('Missing Fields', 'Please enter subject name and code.');
       return;
     }
     const req = Number(subjReq);
     if (Number.isNaN(req) || req < 0 || req > 100) {
-      Alert.alert('Invalid Requirement', 'Enter a percentage between 0 and 100.');
+      showAlert('Invalid Requirement', 'Enter a percentage between 0 and 100.');
       return;
     }
-    await addSubject(db, {
-      name: subjName,
-      code: subjCode,
-      requiredAttendancePct: req,
-      slotName: subjSlot || undefined,
-      location: subjLocation || undefined,
-      endDate: subjEndDate,
-    });
-    setSubjName('');
-    setSubjCode('');
-    setSubjReq('75');
-    setSubjSlot('');
-    setSubjLocation('');
-    setSubjEndDate(null);
-    setSubjModalVisible(false);
+    setIsProcessing(true);
+    try {
+      if (editingSubjectId) {
+        await updateSubject(db, editingSubjectId, {
+          name: subjName,
+          code: subjCode,
+          requiredAttendancePct: req,
+          slotName: subjSlot,
+          endDate: subjEndDate,
+        });
+      } else {
+        await addSubject(db, {
+          name: subjName,
+          code: subjCode,
+          requiredAttendancePct: req,
+          slotName: subjSlot || undefined,
+          location: subjLocation || undefined,
+          endDate: subjEndDate,
+        });
+      }
+      setEditingSubjectId(null);
+      setSubjName('');
+      setSubjCode('');
+      setSubjReq('75');
+      setSubjSlot('');
+      setSubjLocation('');
+      setSubjEndDate(null);
+      setSubjModalVisible(false);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleCreateTimetable = async () => {
     const targetSubj = ttSubjectId || subjects[0]?.id;
     if (!targetSubj) {
-      Alert.alert('No Subject', 'Add a subject first.');
+      showAlert('No Subject', 'Add a subject first.');
       return;
     }
     if (!ttStart.trim() || !ttEnd.trim()) {
-      Alert.alert('Missing Time', 'Enter start and end times (e.g. 09:00).');
+      showAlert('Missing Time', 'Enter start and end times (e.g. 09:00).');
       return;
     }
     await addTimetableRule(db, {
@@ -204,14 +262,14 @@ export default function CoursesScreen() {
                   {activeCourseSet.endDate}
                 </Text>
               </View>
-              <View style={{ alignItems: 'flex-end', gap: spacing.xs }}>
+              <View style={{ alignItems: 'center', gap: spacing.xs }}>
                 <Badge
                   label={isExpired ? 'Expired' : 'Active'}
                   variant={isExpired ? 'warning' : 'success'}
                 />
                 <Pressable onPress={openEditDuration}>
-                  <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '600' }}>
-                    Edit Duration
+                  <Text style={{ color: colors.primary, fontSize: 16, fontWeight: '600' }}>
+                    Edit
                   </Text>
                 </Pressable>
               </View>
@@ -288,7 +346,13 @@ export default function CoursesScreen() {
               return (
                 <Card key={subj.id}>
                   <View style={styles.rowBetween}>
-                    <View style={{ flex: 1 }}>
+                    <Pressable
+                      style={({ pressed }) => ({
+                        flex: 1,
+                        opacity: pressed ? 0.6 : 1,
+                      })}
+                      onPress={() => openEditSubject(subj, slotNames[0] ?? '')}
+                    >
                       <Text style={[typography.h3, { color: colors.text }]}>
                         {subj.name}
                       </Text>
@@ -297,10 +361,10 @@ export default function CoursesScreen() {
                         {slotNames.length > 0 ? ` · Slot ${slotNames.join(', ')}` : ''}
                         {subj.endDate ? ` · Until ${subj.endDate}` : ''}
                       </Text>
-                    </View>
+                    </Pressable>
                     <Pressable
                       onPress={() =>
-                        Alert.alert('Delete Subject', `Remove ${subj.name}?`, [
+                        showAlert('Delete Subject', `Remove ${subj.name}?`, [
                           { text: 'Cancel', style: 'cancel' },
                           {
                             text: 'Delete',
@@ -338,7 +402,7 @@ export default function CoursesScreen() {
                 variant="secondary"
                 onPress={() => {
                   if (subjects.length === 0) {
-                    Alert.alert('Add Subject First', 'Create a subject before adding timetable classes.');
+                    showAlert('Add Subject First', 'Create a subject before adding timetable classes.');
                     return;
                   }
                   setTtSubjectId(subjects[0].id);
@@ -423,8 +487,8 @@ export default function CoursesScreen() {
         transparent
         onRequestClose={() => setEditDurModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: colors.surface }]}>
+        <View style={[styles.modalOverlay, { paddingHorizontal: spacing.sm }]}>
+          <Card style={[styles.modalCard, { width: '100%', borderRadius: radius.lg }]}>
             <Text style={[typography.h2, { color: colors.text }]}>
               Edit Semester Duration
             </Text>
@@ -451,7 +515,7 @@ export default function CoursesScreen() {
                 style={{ flex: 1 }}
               />
             </View>
-          </View>
+          </Card>
         </View>
       </Modal>
 
@@ -569,7 +633,7 @@ export default function CoursesScreen() {
                 style={{ flex: 1 }}
               />
               <Button
-                title="Add"
+                title={editingSubjectId ? 'Save Changes' : 'Add'}
                 onPress={() => void handleCreateSubject()}
                 style={{ flex: 1 }}
               />
@@ -687,6 +751,14 @@ export default function CoursesScreen() {
           </Card>
         </View>
       </Modal>
+      <LoadingModal visible={isProcessing} />
+      <CustomAlertModal
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        buttons={alertState.buttons}
+        onDismiss={() => setAlertState((prev) => ({ ...prev, visible: false }))}
+      />
     </ScreenContainer>
   );
 }

@@ -68,6 +68,17 @@ interface AcademicState {
     }
   ) => Promise<void>;
   removeSubject: (db: SQLiteDatabase, subjectId: string) => Promise<void>;
+  updateSubject: (
+    db: SQLiteDatabase,
+    subjectId: string,
+    input: {
+      name: string;
+      code: string;
+      requiredAttendancePct: number;
+      endDate?: string | null;
+      slotName?: string;
+    }
+  ) => Promise<void>;
   addTimetableRule: (
     db: SQLiteDatabase,
     input: {
@@ -276,6 +287,37 @@ export const useAcademicStore = create<AcademicState>((set, get) => ({
 
   removeSubject: async (db, subjectId) => {
     await subjectRepo.deleteSubject(db, subjectId);
+    await get().loadAll(db);
+  },
+
+  updateSubject: async (db, subjectId, input) => {
+    const active = get().activeCourseSet;
+    await subjectRepo.updateSubject(db, subjectId, {
+      name: input.name,
+      code: input.code,
+      requiredAttendancePct: input.requiredAttendancePct,
+      endDate: input.endDate,
+    });
+    if (active && input.slotName !== undefined) {
+      const existingRules = get().timetableRules.filter(
+        (r) => r.subjectId === subjectId
+      );
+      for (const r of existingRules) {
+        await timetableRepo.deleteTimetableRule(db, r.id);
+      }
+      const slots = get().slotDefinitions;
+      if (input.slotName && slots[input.slotName]) {
+        for (const session of slots[input.slotName]) {
+          await timetableRepo.createTimetableRule(db, {
+            courseSetId: active.id,
+            subjectId,
+            weekday: session.weekday,
+            startTime: session.startTime,
+            endTime: session.endTime,
+          });
+        }
+      }
+    }
     await get().loadAll(db);
   },
 

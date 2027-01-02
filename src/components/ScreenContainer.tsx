@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { spacing } from '@/theme/spacing';
 import { useTheme } from '@/theme/useTheme';
 
@@ -18,6 +18,8 @@ export function ScreenContainer({
   contentContainerStyle,
 }: ScreenContainerProps) {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const bottomClearance = Math.max(insets.bottom, 10) + 84;
 
   return (
     <SafeAreaView
@@ -27,12 +29,24 @@ export function ScreenContainer({
       {scrollable ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.scrollContent, contentContainerStyle]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: bottomClearance },
+            contentContainerStyle,
+          ]}
         >
           {children}
         </ScrollView>
       ) : (
-        <View style={[styles.flex, contentContainerStyle]}>{children}</View>
+        <View
+          style={[
+            styles.flex,
+            { paddingBottom: bottomClearance },
+            contentContainerStyle,
+          ]}
+        >
+          {children}
+        </View>
       )}
     </SafeAreaView>
   );

@@ -1,6 +1,7 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -74,14 +75,13 @@ export default function DashboardScreen() {
             {formatReadableDate(todayIso)}
           </Text>
         </View>
-        {activeCourseSet ? (
-          <Button
-            title="+ Event"
-            variant="secondary"
-            onPress={() => router.push('/event/form')}
-            style={styles.smallBtn}
-          />
-        ) : null}
+        <Pressable
+          onPress={() => router.push('/(tabs)/more')}
+          style={{ padding: spacing.xs }}
+          accessibilityLabel="Settings"
+        >
+          <Ionicons name="settings-outline" size={24} color={colors.text} />
+        </Pressable>
       </View>
 
       <Card onPress={() => router.push('/(tabs)/attendance')}>
@@ -111,6 +111,14 @@ export default function DashboardScreen() {
           Tap to view subject-wise analytics &amp; semester projections.
         </Text>
       </Card>
+
+      {activeCourseSet ? (
+        <Button
+          title="+ Event"
+          variant="secondary"
+          onPress={() => router.push('/event/form')}
+        />
+      ) : null}
 
       <View style={styles.rowBetween}>
         <Text style={[typography.h3, { color: colors.text }]}>

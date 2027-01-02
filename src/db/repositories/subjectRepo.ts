@@ -80,6 +80,30 @@ export async function createSubject(
   };
 }
 
+export async function updateSubject(
+  db: SQLiteDatabase,
+  subjectId: string,
+  input: {
+    name: string;
+    code: string;
+    requiredAttendancePct: number;
+    endDate?: string | null;
+  }
+): Promise<void> {
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE Subjects
+     SET name = ?, code = ?, required_attendance_pct = ?, end_date = ?, updated_at = ?
+     WHERE id = ?`,
+    input.name.trim(),
+    input.code.trim().toUpperCase(),
+    input.requiredAttendancePct,
+    input.endDate ?? null,
+    now,
+    subjectId
+  );
+}
+
 export async function deleteSubject(
   db: SQLiteDatabase,
   subjectId: string

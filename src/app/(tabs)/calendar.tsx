@@ -207,12 +207,16 @@ export default function CalendarScreen() {
                       style={{
                         color: isToday ? colors.primary : colors.text,
                         fontWeight: isToday ? '700' : '500',
-                        fontSize: 14,
+                        fontSize: 13,
+                        lineHeight: 15,
+                        textAlign: 'center',
+                        includeFontPadding: false,
+                        marginTop: -2,
                       }}
                     >
                       {cell.day}
                     </Text>
-                    <View style={{ flexDirection: 'row', gap: 2 }}>
+                    <View style={{ flexDirection: 'row', gap: 2, justifyContent: 'center', alignItems: 'center' }}>
                       <View
                         style={[styles.dot, { backgroundColor: dotColor }]}
                       />
@@ -397,8 +401,12 @@ const styles = StyleSheet.create({
     aspectRatio: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.sm,
-    gap: 3,
+    borderRadius: radius.full,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    padding: 2,
+    paddingBottom: 10,
+    gap: 2,
   },
   dot: {
     width: 6,
